@@ -71,6 +71,12 @@ code. LLM agents are invoked headlessly per phase and do only judgment work.
    `idiom_deviations` rule, surfaced to the user at the estimation pass; gate
    re-verification independent of the report.
 
+Pre-merge fixes:
+- Venv activation prefix now uses POSIX dot-sourcing (`. <venv>/bin/activate`)
+  instead of the bashism `source`, so gate re-runs (which execute via
+  `/bin/sh`, i.e. dash on Debian/Ubuntu) no longer fail with exit 127 when the
+  venv fallback is active.
+
 ## 0.2.0 — Feature release
 
 ### Added

@@ -299,3 +299,48 @@ def test_run_gate_dispatch(tmp_path):
     assert res.passed
     with pytest.raises(ValueError):
         gates.run_gate("bogus", run_dir)
+
+
+# --------------------------------------------------------------------------- #
+# venv activation prefix — POSIX compatibility (pre-merge fix #1/#2)
+# --------------------------------------------------------------------------- #
+def test_venv_run_prefix_is_posix_dot_source():
+    from agentorg.init_flow import _venv_run_prefix
+
+    prefix = _venv_run_prefix("/tmp/venv")
+    assert prefix.startswith(". ")
+    assert "source " not in prefix
+    assert prefix == ". /tmp/venv/bin/activate &&"
+
+
+def test_no_bashism_source_in_venv_prefix_source():
+    # Guard: the init_flow source must not reintroduce `source ...activate`.
+    import agentorg.init_flow as m
+
+    src = open(m.__file__).read()
+    assert "source " not in src or "bin/activate" not in src
+    # More precisely, no `source <...>/bin/activate` construction remains.
+    import re
+    assert not re.search(r"source\s+[^\n]*bin/activate", src)
+
+
+def test_venv_prefix_runs_under_bin_sh(tmp_path):
+    import subprocess
+    import sys
+
+    from agentorg.init_flow import _venv_run_prefix
+
+    venv = tmp_path / "venv"
+    result = subprocess.run(
+        [sys.executable, "-m", "venv", str(venv)],
+        capture_output=True, text=True,
+    )
+    if result.returncode != 0 or not (venv / "bin" / "activate").exists():
+        pytest.skip("venv creation unavailable on this machine")
+
+    prefix = _venv_run_prefix(str(venv))
+    # Exercises the dot-prefix under the actual /bin/sh (dash on Debian/Ubuntu).
+    code, out = gates.run_command(
+        "python -c 'pass'", run_prefix=prefix, cwd=str(tmp_path)
+    )
+    assert code == 0, out

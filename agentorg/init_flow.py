@@ -105,6 +105,18 @@ def _detect_python_version(constraints: list[str]) -> str:
     return "3.10"
 
 
+def _venv_run_prefix(prefix: str) -> str:
+    """Build the venv activation run-prefix using POSIX dot-sourcing.
+
+    Gate re-runs execute commands via ``subprocess.run(shell=True)``, which uses
+    ``/bin/sh`` (dash on Debian/Ubuntu). ``source`` is a bashism and fails under
+    dash with exit 127; the POSIX ``.`` builtin works identically in dash, bash,
+    and zsh, so it is strictly safer everywhere (including agent Bash sessions,
+    which embed this same prefix from CLAUDE.md's Environment Isolation section).
+    """
+    return f". {prefix}/bin/activate &&"
+
+
 def _create_project_env(env_name: str, python_version: str) -> dict:
     """Create an isolated project environment.
 
@@ -789,9 +801,7 @@ def run() -> None:
             click.echo(
                 f"  \u2713 Venv: .venv (Python {python_version})"
             )
-            env_run_prefix = (
-                f"source {project_env['prefix']}/bin/activate &&"
-            )
+            env_run_prefix = _venv_run_prefix(project_env["prefix"])
         else:
             click.echo(f"  \u2717 {project_env['reason']}")
             click.echo(
