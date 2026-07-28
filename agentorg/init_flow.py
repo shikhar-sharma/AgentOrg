@@ -921,8 +921,7 @@ def run() -> None:
         ledger_path = os.path.join(run_dir, "budget-ledger.json")
         with open(ledger_path, "r") as f:
             ledger = json.load(f)
-        ledger["cap"] = objective_data["budget_cap"]
-        ledger["remaining"] = objective_data["budget_cap"]
+        ledger["cap_tokens"] = objective_data["budget_cap"]
         with open(ledger_path, "w") as f:
             json.dump(ledger, f, indent=2)
 

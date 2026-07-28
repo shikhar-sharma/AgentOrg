@@ -55,10 +55,12 @@ class TestCreateRunDirectory:
         assert os.path.exists(ledger_path)
         with open(ledger_path) as f:
             ledger = json.load(f)
-        assert ledger["cap"] is None
-        assert ledger["total_consumed"] == 0
-        assert ledger["consumed"]["research"] == 0
-        assert ledger["consumed"]["cto"] == 0
+        assert ledger["schema"] == 2
+        assert ledger["cap_tokens"] is None
+        assert ledger["usage_source"] == "measured"
+        assert ledger["totals"]["input_tokens"] == 0
+        assert ledger["consumed"]["research"]["input_tokens"] == 0
+        assert "cto_steps" in ledger["consumed"]
 
     def test_run_log_created(self, work_dir):
         result = create_run_directory()

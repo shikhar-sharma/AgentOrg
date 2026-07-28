@@ -7,6 +7,20 @@ import json
 import os
 
 
+def _default_config() -> dict:
+    """Default .agentorg/config.json — per-phase wall-clock timeouts (B1)."""
+    return {
+        "phase_timeouts_seconds": {
+            "research": 1800,     # 30 min
+            "architect": 1200,    # 20 min
+            "engineering": 7200,  # 120 min
+            "devops": 1800,       # 30 min
+        },
+        "command_timeout_seconds": 900,
+        "gate_retry_limit": 2,
+    }
+
+
 def _touch_if_absent(path: str, content: str = "") -> None:
     """Create a file with content only if it does not already exist."""
     if not os.path.exists(path):
@@ -15,28 +29,10 @@ def _touch_if_absent(path: str, content: str = "") -> None:
 
 
 def _initial_budget_ledger(timestamp: str) -> str:
-    """Return the initial budget-ledger.json content."""
-    ledger = {
-        "cap": None,
-        "estimated_total": None,
-        "phase_allocations": {
-            "research": None,
-            "architect": None,
-            "engineering": None,
-            "devops": None,
-        },
-        "consumed": {
-            "research": 0,
-            "architect": 0,
-            "engineering": 0,
-            "devops": 0,
-            "cto": 0,
-        },
-        "total_consumed": 0,
-        "remaining": None,
-        "last_updated": datetime.datetime.now().isoformat(),
-    }
-    return json.dumps(ledger, indent=2)
+    """Return the initial budget-ledger.json content (ledger v2, schema 2)."""
+    from agentorg.budget import initial_ledger
+
+    return json.dumps(initial_ledger(), indent=2)
 
 
 def create_run_directory(is_greenfield: bool = True) -> dict:
@@ -92,6 +88,20 @@ def create_run_directory(is_greenfield: bool = True) -> dict:
     _touch_if_absent(
         os.path.join(".agentorg", "decisions.md"),
         "# decisions.md — append-only, persists across runs\n",
+    )
+
+    # --- calibration.json (never overwrite — flywheel persists across runs) ---
+    from agentorg.budget import default_calibration
+
+    _touch_if_absent(
+        os.path.join(".agentorg", "calibration.json"),
+        json.dumps(default_calibration(), indent=2),
+    )
+
+    # --- config.json (never overwrite — phase timeouts, C/B) ---
+    _touch_if_absent(
+        os.path.join(".agentorg", "config.json"),
+        json.dumps(_default_config(), indent=2),
     )
 
     # --- Memory directories (never overwrite contents) ---
