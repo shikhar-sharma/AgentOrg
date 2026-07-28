@@ -114,6 +114,11 @@ class TestRun:
         """Valid objective.md with criteria → validation passes, blocks at confirmation."""
         monkeypatch.chdir(tmp_path)
         mock_subproc.return_value = MagicMock(returncode=0, stdout="")
+        # run() now launches the orchestrator (Workstream B7); stub it so the
+        # test exercises init only.
+        monkeypatch.setattr(
+            "agentorg.orchestrator.run_orchestrator", lambda **kw: True
+        )
 
         with open("objective.md", "w") as f:
             f.write(VALID_OBJECTIVE)
@@ -139,6 +144,11 @@ class TestRun:
         """Full run with valid objective: scaffolds dirs, copies agents, writes init-context."""
         monkeypatch.chdir(tmp_path)
         mock_subproc.return_value = MagicMock(returncode=0, stdout="")
+        # run() now launches the orchestrator (Workstream B7); stub it so the
+        # test exercises init only.
+        monkeypatch.setattr(
+            "agentorg.orchestrator.run_orchestrator", lambda **kw: True
+        )
 
         with open("objective.md", "w") as f:
             f.write(VALID_OBJECTIVE)
@@ -178,6 +188,11 @@ class TestRun:
         """CLAUDE.md [FIXED] sections get populated with constraints and out-of-scope."""
         monkeypatch.chdir(tmp_path)
         mock_subproc.return_value = MagicMock(returncode=0, stdout="")
+        # run() now launches the orchestrator (Workstream B7); stub it so the
+        # test exercises init only.
+        monkeypatch.setattr(
+            "agentorg.orchestrator.run_orchestrator", lambda **kw: True
+        )
 
         with open("objective.md", "w") as f:
             f.write(VALID_OBJECTIVE)

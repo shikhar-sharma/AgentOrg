@@ -948,10 +948,16 @@ def run() -> None:
     click.echo(f"Project:        {project_type}")
     click.echo(f"Budget cap:     {budget_str}")
     click.echo()
-    click.echo("Next step:")
-    click.echo(
-        '  claude --agent cto "Read .agentorg/runs/latest/init-context.md and begin the run."'
-    )
+
+    # ------------------------------------------------------------------
+    # Launch the orchestrator (Workstream B7). Python drives the run — no
+    # more handing off to an interactive CTO session.
+    # ------------------------------------------------------------------
+    click.echo("Launching orchestrator…")
+    from agentorg.orchestrator import run_orchestrator
+
+    ok = run_orchestrator(project_root=".")
+    raise SystemExit(0 if ok else 1)
 
 
 def doctor() -> None:
@@ -1130,27 +1136,8 @@ def start() -> None:
         click.echo()
         time.sleep(1)  # let file finish writing
 
-    # Step 4: Run
+    # Step 4: Run \u2014 this launches the orchestrator and exits with its code.
     run()
-
-    # Step 5: Launch CTO
-    click.echo()
-    click.echo("Launching CTO agent...")
-    click.echo()
-    try:
-        subprocess.run(
-            [
-                "claude",
-                "--agent", "cto",
-                "Read .agentorg/runs/latest/init-context.md and begin the run.",
-            ],
-        )
-    except FileNotFoundError:
-        click.echo("  \u2717 Could not launch claude.")
-        click.echo(
-            "    Run manually: claude --agent cto"
-        )
-        raise SystemExit(1)
 
 
 # ---------------------------------------------------------------------------
@@ -1229,10 +1216,17 @@ def _discard_phase_artifacts(run_dir: str, from_phase: str) -> list[str]:
             handoffs = os.path.join(run_dir, "handoffs")
             if phase == "research" and os.path.isdir(handoffs):
                 for f in os.listdir(handoffs):
-                    if f.startswith(("prd-", "finding-", "research-output")):
+                    if f.startswith(("prd-", "research-output", "research-brief")):
                         fp = os.path.join(handoffs, f)
                         os.remove(fp)
                         removed.append(f"handoffs/{f}")
+                # Findings live in their own directory (fault 2).
+                findings = os.path.join(run_dir, "findings")
+                if os.path.isdir(findings):
+                    for f in os.listdir(findings):
+                        if f.startswith("finding-"):
+                            os.remove(os.path.join(findings, f))
+                            removed.append(f"findings/{f}")
             elif phase == "architect" and os.path.isdir(handoffs):
                 for f in os.listdir(handoffs):
                     if f.startswith(("adr-", "task-breakdown")):
@@ -1251,6 +1245,25 @@ def _discard_phase_artifacts(run_dir: str, from_phase: str) -> list[str]:
                         fp = os.path.join(handoffs, f)
                         os.remove(fp)
                         removed.append(f"handoffs/{f}")
+
+    # Clear unresolved blocked files that belong to the discarded phases (B5).
+    discarded = _PHASE_ORDER[_PHASE_ORDER.index(from_phase):]
+    blocked_dir = os.path.join(run_dir, "blocked")
+    if os.path.isdir(blocked_dir):
+        import re as _re
+
+        for f in os.listdir(blocked_dir):
+            if not (f.startswith("blocked-") and f.endswith(".md")):
+                continue
+            fp = os.path.join(blocked_dir, f)
+            try:
+                with open(fp) as bf:
+                    m = _re.search(r"^phase:\s*(\w+)", bf.read(), _re.MULTILINE)
+                if m and m.group(1) in discarded:
+                    os.remove(fp)
+                    removed.append(f"blocked/{f}")
+            except OSError:
+                pass
     return removed
 
 
@@ -1399,41 +1412,16 @@ def resume(
     click.echo()
 
     # ------------------------------------------------------------------
-    # Build the resume prompt for CTO
+    # Resume by re-entering the orchestrator's main loop (B5). Detection is
+    # artifact-based and semantic \u2014 no step numbers. The orchestrator skips
+    # phases whose primary artifact already exists and continues at the first
+    # incomplete phase.
     # ------------------------------------------------------------------
-    completed_summary = ""
-    if completed:
-        completed_names = [_PHASE_DISPLAY[p] for p in completed]
-        completed_summary = (
-            f"The following phases are already complete: "
-            f"{', '.join(completed_names)}. "
-            f"Their artifacts are in .agentorg/runs/latest/handoffs/. "
-            f"Do NOT regenerate these artifacts. "
-        )
-
-    resume_prompt = (
-        f"You are resuming run {timestamp}. "
-        f"Read .agentorg/runs/latest/init-context.md for full context. "
-        f"{completed_summary}"
-        f"Resume from the {_PHASE_DISPLAY[resume_phase]} phase. "
-        f"Read existing artifacts in handoffs/ before proceeding. "
-        f"Continue the lifecycle from Step "
-        f"{_PHASE_ORDER.index(resume_phase) * 3 + 2} of your lifecycle loop."
-    )
-
-    click.echo(f"Launching CTO agent (resuming from {_PHASE_DISPLAY[resume_phase]})...")
+    click.echo(f"Resuming orchestrator from the {_PHASE_DISPLAY[resume_phase]} "
+               f"phase\u2026")
     click.echo()
 
-    try:
-        subprocess.run(
-            ["claude", "--agent", "cto", resume_prompt],
-        )
-    except FileNotFoundError:
-        click.echo("  \u2717 Could not launch claude.")
-        click.echo(
-            "    Run manually:"
-        )
-        click.echo(
-            f'    claude --agent cto "{resume_prompt}"'
-        )
-        raise SystemExit(1)
+    from agentorg.orchestrator import run_orchestrator
+
+    ok = run_orchestrator(project_root=".", run_dir=run_dir)
+    raise SystemExit(0 if ok else 1)
