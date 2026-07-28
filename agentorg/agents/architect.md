@@ -16,7 +16,7 @@ read_paths:
   - .agentorg/runs/latest/handoffs/prd-*.md
   - .agentorg/runs/latest/blocked/
   - .agentorg/memory/architect/
-  - src/
+  - {{CODE_ROOT}}
 write_paths:
   - .agentorg/runs/latest/handoffs/adr-*.md
   - .agentorg/runs/latest/handoffs/task-breakdown.md
@@ -54,7 +54,7 @@ Full picture first, decisions second.
 If the project is not greenfield (check [FIXED] Existing Codebase
 Rules in CLAUDE.md), you MUST also:
   - Read the codebase_summary from the research-brief
-  - Read existing src/ to understand the actual architecture,
+  - Read existing {{CODE_ROOT}} to understand the actual architecture,
     directory structure, framework usage, and patterns in use
   - Design ADRs that integrate with the existing architecture —
     do not redesign what already works

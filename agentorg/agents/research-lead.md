@@ -19,7 +19,7 @@ read_paths:
   - .agentorg/runs/latest/findings/finding-*.md
   - .agentorg/runs/latest/blocked/
   - .agentorg/memory/research-lead/
-  - src/
+  - {{CODE_ROOT}}
 write_paths:
   - .agentorg/runs/latest/handoffs/research-output-manifest.md
   - .agentorg/runs/latest/handoffs/prd-*.md

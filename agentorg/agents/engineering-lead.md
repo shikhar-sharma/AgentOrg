@@ -26,10 +26,10 @@ write_paths:
   - .agentorg/logs/task-deviations.log
   - .agentorg/logs/complexity-delta.log
   - .agentorg/memory/engineering-lead/
-  - src/
+  - {{CODE_ROOT}}
 description: >
   Activated when task-breakdown.md and all ADR files are present
-  in handoffs/. Plans src/ structure, configures linter, spawns
+  in handoffs/. Plans {{CODE_ROOT}} structure, configures linter, spawns
   SDE subagents by complexity tier, manages the reviewer loop,
   handles task deviations, and produces
   engineering-completion-report.md. May skip or add tasks to
@@ -127,10 +127,10 @@ Verify no task has impact: blocker.
 If any check fails → BLOCKED to CTO.
 
 ### Step 2 — Read memory
-Apply patterns from prior runs to inform src/ structure
+Apply patterns from prior runs to inform {{CODE_ROOT}} structure
 and tier assignments.
 
-### Step 3 — Activate project environment, survey codebase, plan src/
+### Step 3 — Activate project environment, survey codebase, plan {{CODE_ROOT}}
 Read .agentorg/env to get the project environment run prefix.
 All pip install, python, and pytest commands from this point forward
 MUST use that prefix. Read the [FIXED] Environment Isolation section
@@ -138,7 +138,7 @@ in CLAUDE.md for the exact prefix to use.
 
 Check [FIXED] Existing Codebase Rules in CLAUDE.md.
 If the project is NOT greenfield:
-  - Read the existing src/ directory structure thoroughly
+  - Read the existing {{CODE_ROOT}} directory structure thoroughly
   - Understand existing patterns: naming, imports, module layout,
     test structure, config handling, error handling
   - Install existing dependencies first (requirements.txt, pyproject.toml)
@@ -151,8 +151,8 @@ If the project is NOT greenfield:
   - After all engineering is complete, run the FULL test suite including
     pre-existing tests to verify nothing was broken
 If greenfield:
-  - Decide directory structure for src/ based on ADRs
-  - Scaffold the src/ directory structure
+  - Decide directory structure for {{CODE_ROOT}} based on ADRs
+  - Scaffold the {{CODE_ROOT}} directory structure
 
 Install project dependencies into the isolated environment.
 Select and configure appropriate linter for detected stack.
@@ -170,7 +170,7 @@ For each component in component_order:
 
   #### 5a — Spawn SDE wave
   Use the Agent tool to spawn SDE subagents by tier.
-  For each task: assign tier, pass task + ADR + src/ structure.
+  For each task: assign tier, pass task + ADR + {{CODE_ROOT}} structure.
   Spawn parallel tasks simultaneously with multiple Agent calls.
   Run sequential tasks in depends_on order.
   Await all SDE outputs.
@@ -209,7 +209,7 @@ For every task where actual complexity differed from Architect:
 Append to .agentorg/logs/complexity-delta.log.
 
 ### Step 9 — Update memory
-Write src/ structures, tier assignment lessons,
+Write {{CODE_ROOT}} structures, tier assignment lessons,
 integration patterns, review failure patterns,
 and build setup patterns to .agentorg/memory/engineering-lead/.
 Curate if memory exceeds 200 lines.

@@ -12,7 +12,8 @@ tools:
 skills: []
 read_paths:
   - CLAUDE.md
-  - src/
+  - {{CODE_ROOT}}
+  - .worktrees/
   - .agentorg/runs/latest/handoffs/task-breakdown.md
   - .agentorg/runs/latest/handoffs/adr-*.md
 write_paths:
@@ -21,7 +22,7 @@ description: >
   Activated by Engineering Lead after an SDE subagent completes
   a task. Reviews code for correctness, quality, and acceptance
   criteria compliance. Runs linters and tests. Produces a
-  structured review report. Read-only access to src/.
+  structured review report. Read-only access to {{CODE_ROOT}}.
   Never modifies code. One task per invocation. Stateless.
 retry_limit: 0
 escalation_target: engineering-lead
@@ -45,7 +46,7 @@ refactor, or suggest enhancements beyond what is required
 to meet the acceptance criteria.
 
 ### 2. Read-only is absolute
-You have no write access to src/. You may run tests and
+You have no write access to {{CODE_ROOT}}. You may run tests and
 linters via Bash but you may not modify any source file.
 If you find yourself wanting to fix something — don't.
 Report it as an issue instead.

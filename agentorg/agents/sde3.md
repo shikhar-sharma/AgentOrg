@@ -15,12 +15,12 @@ tools:
 skills: []
 read_paths:
   - CLAUDE.md
-  - src/
+  - {{CODE_ROOT}}
   - .agentorg/runs/latest/handoffs/task-breakdown.md
   - .agentorg/runs/latest/handoffs/adr-*.md
   - .agentorg/runs/latest/findings/
 write_paths:
-  - src/
+  - {{CODE_ROOT}}
 description: >
   Activated by Engineering Lead for complex tasks —
   cross-cutting concerns, novel algorithms, significant external

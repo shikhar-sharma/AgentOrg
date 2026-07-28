@@ -5,7 +5,6 @@ from __future__ import annotations
 import datetime
 import json
 import os
-import subprocess
 
 
 def _touch_if_absent(path: str, content: str = "") -> None:
@@ -48,8 +47,11 @@ def create_run_directory(is_greenfield: bool = True) -> dict:
             (existing codebase has its own structure).
 
     Returns:
-        {"run_dir": str, "timestamp": str, "git_status": str}
-        git_status is "initialised" or "created new repo".
+        {"run_dir": str, "timestamp": str}
+
+    Note: git initialisation is owned by run() (Workstream D2) — this function
+    no longer touches git, so there is a single place that decides the repo
+    root.
     """
     timestamp = datetime.datetime.now().strftime("%Y%m%dT%H%M%S")
     run_dir = os.path.join(".agentorg", "runs", timestamp)
@@ -58,8 +60,10 @@ def create_run_directory(is_greenfield: bool = True) -> dict:
     for subdir in (
         run_dir,
         os.path.join(run_dir, "handoffs"),
+        os.path.join(run_dir, "findings"),
         os.path.join(run_dir, "reviews"),
         os.path.join(run_dir, "blocked"),
+        os.path.join(run_dir, "blocked", "resolved"),
         os.path.join(run_dir, "logs"),
     ):
         os.makedirs(subdir, exist_ok=True)
@@ -117,23 +121,7 @@ def create_run_directory(is_greenfield: bool = True) -> dict:
     if is_greenfield:
         os.makedirs("src", exist_ok=True)
 
-    # --- Git init if needed ---
-    if os.path.isdir(".git"):
-        git_status = "initialised"
-    else:
-        try:
-            subprocess.run(
-                ["git", "init"],
-                capture_output=True,
-                text=True,
-                timeout=10,
-            )
-            git_status = "created new repo"
-        except (FileNotFoundError, subprocess.TimeoutExpired):
-            git_status = "git not available"
-
     return {
         "run_dir": run_dir,
         "timestamp": timestamp,
-        "git_status": git_status,
     }

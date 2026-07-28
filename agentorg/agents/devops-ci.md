@@ -12,7 +12,7 @@ tools:
 skills: []
 read_paths:
   - CLAUDE.md
-  - src/
+  - {{CODE_ROOT}}
   - .agentorg/runs/latest/handoffs/deployment-brief.md
 write_paths:
   - none

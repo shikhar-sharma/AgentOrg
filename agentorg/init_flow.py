@@ -46,6 +46,40 @@ def _write_if_absent(path: str, content: str) -> bool:
     return True
 
 
+_GITIGNORE_BLOCK = (
+    "# agentorg\n"
+    ".agentorg/*\n"
+    "!.agentorg/decisions.md\n"
+    ".worktrees/\n"
+)
+
+
+def _ensure_gitignore() -> bool:
+    """Ensure the project .gitignore contains the agentorg block idempotently.
+
+    Uses the wildcard pattern ``.agentorg/*`` (not ``.agentorg/``) so the
+    negation ``!.agentorg/decisions.md`` can take effect — a directory-level
+    ignore cannot be negated (Workstream D5, frozen decision 3). Returns True if
+    the file was created or modified.
+    """
+    path = ".gitignore"
+    if not os.path.exists(path):
+        with open(path, "w") as f:
+            f.write(_GITIGNORE_BLOCK)
+        return True
+
+    with open(path, "r") as f:
+        existing = f.read()
+    if "# agentorg" in existing:
+        return False
+
+    with open(path, "a") as f:
+        if existing and not existing.endswith("\n"):
+            f.write("\n")
+        f.write("\n" + _GITIGNORE_BLOCK)
+    return True
+
+
 def _wait_for_enter() -> None:
     """Block until the user presses enter."""
     try:
@@ -517,14 +551,24 @@ def _populate_claude_md(
 # ---------------------------------------------------------------------------
 
 
-def _copy_agents() -> None:
-    """Copy all agent .md files from the package bundle to .claude/agents/."""
+def _copy_agents(code_root: str = "src/") -> None:
+    """Copy agent .md files to .claude/agents/, substituting {{CODE_ROOT}}.
+
+    Agent definitions reference application paths as ``{{CODE_ROOT}}`` rather
+    than a hardcoded ``src/`` (Workstream D3). At copy time the placeholder is
+    replaced with the actual code root (from the env scan / objective). For a
+    greenfield project the code root is ``src/``, so the substituted value is
+    identical to the historical behaviour.
+    """
+    code_root = (code_root or "src/").rstrip("/") + "/"
     agents_src = _PACKAGE_DIR / "agents"
     agents_dst = Path(".claude") / "agents"
     agents_dst.mkdir(parents=True, exist_ok=True)
 
     for agent_file in agents_src.glob("*.md"):
-        shutil.copy2(agent_file, agents_dst / agent_file.name)
+        content = agent_file.read_text()
+        content = content.replace("{{CODE_ROOT}}", code_root)
+        (agents_dst / agent_file.name).write_text(content)
 
 
 def _copy_schemas() -> None:
@@ -567,6 +611,9 @@ def initialise() -> None:
             created_any = True
         else:
             click.echo(f"  ~ {filepath} exists")
+
+    if _ensure_gitignore():
+        click.echo("  \u2713 Updated .gitignore")
 
     if not created_any:
         click.echo()
@@ -632,10 +679,20 @@ def run() -> None:
 
         env["detected_stack"] = _detect_stack([code_root_dir])
 
-    # Git init if needed (before displaying git status)
-    if env.get("has_git", False):
+    # Repository root resolution (Workstream D2). If the resolved code root
+    # already contains a .git, that is the canonical repo — do NOT git init at
+    # cwd. If neither cwd nor code root has a repo, git init at cwd (greenfield).
+    # repo_root is recorded in .agentorg/env; worktrees and gate re-runs use it.
+    code_root_value = env.get("code_root", "src/")
+    code_root_dir = code_root_value.rstrip("/") or "."
+    if os.path.isdir(os.path.join(code_root_dir, ".git")):
+        repo_root = code_root_dir
+        git_display = f"existing repo ({repo_root})"
+    elif os.path.isdir(".git"):
+        repo_root = "."
         git_display = "initialised"
     else:
+        repo_root = "."
         try:
             subprocess.run(
                 ["git", "init"], capture_output=True, text=True, timeout=10
@@ -734,6 +791,8 @@ def run() -> None:
             f.write(f"name={project_env['name']}\n")
             f.write(f"prefix={project_env['prefix']}\n")
             f.write(f"run_prefix={env_run_prefix}\n")
+            f.write(f"repo_root={repo_root}\n")
+            f.write(f"code_root={code_root_dir}\n")
     else:
         # Non-Python stack — use native build tools (Maven, Gradle, npm, etc.)
         click.echo()
@@ -752,6 +811,8 @@ def run() -> None:
             f.write("prefix=\n")
             f.write("run_prefix=\n")
             f.write(f"stack={','.join(detected_stack)}\n")
+            f.write(f"repo_root={repo_root}\n")
+            f.write(f"code_root={code_root_dir}\n")
 
     # ------------------------------------------------------------------
     # Touchpoint 4 — Prior run notice
@@ -850,7 +911,7 @@ def run() -> None:
     # ------------------------------------------------------------------
     # Step 7 — Copy agent files and schemas
     # ------------------------------------------------------------------
-    _copy_agents()
+    _copy_agents(env.get("code_root", "src/"))
     _copy_schemas()
 
     # ------------------------------------------------------------------

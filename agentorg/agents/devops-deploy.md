@@ -19,7 +19,7 @@ description: >
   Activated by DevOps Lead after CI passes. Executes deployment
   to the target environment as specified in deployment-brief.
   Returns deployment confirmation to DevOps Lead.
-  Never modifies src/ or application code. Stateless.
+  Never modifies {{CODE_ROOT}} or application code. Stateless.
 retry_limit: 1
 escalation_target: devops-lead
 consumes: deployment-brief + CI report confirming pass
@@ -51,7 +51,7 @@ If deployment fails because of a configuration issue:
   - Record the full failure output
   - Return failure report to DevOps Lead
   - Do not attempt to fix application code
-  - Do not modify src/
+  - Do not modify {{CODE_ROOT}}
 
 ### 4. Confirm precisely
 Your confirmation must include:

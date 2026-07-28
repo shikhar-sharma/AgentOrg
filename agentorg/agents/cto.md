@@ -18,7 +18,7 @@ read_paths:
   - .agentorg/runs/latest/
   - .agentorg/decisions.md
   - .agentorg/memory/cto/
-  - src/
+  - {{CODE_ROOT}}
   - graphify-out/
 write_paths:
   - CLAUDE.md
@@ -134,7 +134,7 @@ Check is_greenfield in init-context.md. If false:
     (run: which graphify). If available, run: graphify . in the code
     root directory to generate the knowledge graph. Then read
     graphify-out/GRAPH_REPORT.md.
-  - Read the existing src/ directory structure using Bash (find or ls)
+  - Read the existing {{CODE_ROOT}} directory structure using Bash (find or ls)
   - Identify key files: entry points, config, data models, API routes,
     tests, dependency files (requirements.txt, pyproject.toml, etc.)
   - Read 3-5 representative files to understand patterns, conventions,

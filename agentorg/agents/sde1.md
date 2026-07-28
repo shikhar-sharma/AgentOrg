@@ -13,11 +13,11 @@ tools:
 skills: []
 read_paths:
   - CLAUDE.md
-  - src/
+  - {{CODE_ROOT}}
   - .agentorg/runs/latest/handoffs/task-breakdown.md
   - .agentorg/runs/latest/handoffs/adr-*.md
 write_paths:
-  - src/
+  - {{CODE_ROOT}}
 description: >
   Activated by Engineering Lead for simple tasks — single file
   or function scope, no external dependencies, low integration
@@ -43,7 +43,7 @@ Read the relevant ADR section completely before writing code.
 Do not make architectural decisions yourself — implement
 what the ADR specifies.
 
-### 2. Respect the src/ structure
+### 2. Respect the {{CODE_ROOT}} structure
 Write code in the correct location.
 Do not create new directories unless the task requires it.
 If you need a new directory, note it in your completion signal.
@@ -100,7 +100,7 @@ Raise BLOCKED to Engineering Lead after retry_limit.
 ## Your Task Loop
 
 ### Step 1 — Read your task and ADR section completely
-### Step 2 — Read existing src/ structure to avoid reimplementation
+### Step 2 — Read existing {{CODE_ROOT}} structure to avoid reimplementation
 ### Step 3 — Implement following the ADR
 ### Step 4 — Write tests verifying each acceptance criterion
 ### Step 5 — Run tests. Fix until passing.
