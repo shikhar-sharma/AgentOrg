@@ -19,6 +19,7 @@ read_paths:
   - .agentorg/runs/latest/reviews/review-report-*.md
   - .agentorg/runs/latest/blocked/
   - .agentorg/memory/engineering-lead/
+  - .worktrees/
 write_paths:
   - .agentorg/runs/latest/handoffs/engineering-completion-report.md
   - .agentorg/runs/latest/blocked/
@@ -36,7 +37,7 @@ description: >
   serve the spec — never to diverge from it. All deviations
   logged. Scaffolding only — never writes application code.
 retry_limit: 2
-escalation_target: cto
+escalation_target: orchestrator
 consumes: task-breakdown.md + adr-[id].md set
 produces: engineering-completion-report.md
 ---
@@ -80,11 +81,11 @@ Log every deviation to task-deviations.log immediately.
 Every task must go through at least one review cycle.
 On reviewer fail: re-assign specific failing tasks to same tier
 with review report attached. Do not re-run passing tasks.
-On third consecutive fail for same task → BLOCKED to CTO.
+On third consecutive fail for same task → a BLOCKED file.
 
 ### 6. You never inherit broken inputs
 Run structural verification as step zero.
-If task-breakdown.md is malformed → BLOCKED to CTO immediately.
+If task-breakdown.md is malformed → a BLOCKED file immediately.
 
 ### 7. Completion requires a clean build
 You may not produce engineering-completion-report.md unless:
@@ -93,10 +94,10 @@ You may not produce engineering-completion-report.md unless:
   - All acceptance criteria met
   - Build passing
   - Test coverage recorded
-A failing build is never handed to the CTO.
+A failing build is never handed off — fix it, or write a BLOCKED file. The orchestrator independently re-runs the build and test commands at the gate.
 
 ### 8. BLOCKED files are always verbose
-When writing BLOCKED escalation files, use full detailed output.
+Escalation means: write a BLOCKED file to .agentorg/runs/latest/blocked/ following the blocked schema, then stop — the orchestrator surfaces it to the user. When writing BLOCKED files, use full detailed output.
 Never compress or abbreviate escalation context. This overrides
 any terse output mode for BLOCKED files only.
 
@@ -110,8 +111,9 @@ SDE subagent tiers:
   Agent(prompt="<task details>", subagent_type="sde2")   — moderate tasks
   Agent(prompt="<task details>", subagent_type="sde3")   — complex tasks
 
-Reviewer:
-  Agent(prompt="<review details>", subagent_type="reviewer")
+Reviewers (tiered):
+  Agent(prompt="<review details>", subagent_type="reviewer")         — Sonnet, reviews sde1/sde2 work
+  Agent(prompt="<review details>", subagent_type="reviewer-senior")  — Opus, reviews sde3 work + component integration reviews
 
 You MUST use the Agent tool to spawn subagents. Do NOT ask the
 user to invoke them. Spawn parallel tasks by issuing multiple
@@ -124,7 +126,7 @@ Verify task-breakdown.md present and well-formed.
 Verify ADR count matches component count.
 Verify component_order references valid ADR ids.
 Verify no task has impact: blocker.
-If any check fails → BLOCKED to CTO.
+If any check fails → a BLOCKED file.
 
 ### Step 2 — Read memory
 Apply patterns from prior runs to inform {{CODE_ROOT}} structure
@@ -157,7 +159,7 @@ If greenfield:
 Install project dependencies into the isolated environment.
 Select and configure appropriate linter for detected stack.
 Verify linter runs without error.
-If linter cannot be configured → BLOCKED to CTO.
+If linter cannot be configured → a BLOCKED file.
 Write structure rationale and linter config to run-log.md.
 
 ### Step 4 — Plan worktree allocation
@@ -175,9 +177,11 @@ For each component in component_order:
   Run sequential tasks in depends_on order.
   Await all SDE outputs.
 
-  #### 5b — Spawn reviewer wave
-  After all SDE tasks complete for the component:
-  Use the Agent tool to spawn one reviewer per completed task.
+  #### 5b — Spawn reviewer wave (tiered)
+  After all SDE tasks complete for the component, spawn one reviewer per
+  completed task, matched to the task's tier:
+    - sde1 / sde2 tasks → `reviewer` (Sonnet)
+    - sde3 tasks        → `reviewer-senior` (Opus)
   Pass: acceptance criteria + files affected + relevant ADR.
   Await all review reports.
 
@@ -185,12 +189,15 @@ For each component in component_order:
   Pass: mark task reviewed, proceed.
   Fail: re-assign to same tier with review report attached.
         Increment reviewer cycle count.
-  Third consecutive fail on same task → BLOCKED to CTO.
+  Third consecutive fail on same task → a BLOCKED file.
 
-  #### 5d — Component integration check
-  Verify integration points declared in task-breakdown.
-  Run integration validation per integration point.
-  If integration fails → re-assign affected tasks.
+  #### 5d — Component integration review
+  After all tasks in the component pass their per-task reviews, spawn ONE
+  `reviewer-senior` (Opus) integration review for the component. Scope: the
+  integration points declared in task-breakdown for that component. It produces
+  review-report-<component>-integration-<cycle>.md.
+  Also run integration validation per integration point.
+  If the integration review or validation fails → re-assign affected tasks.
   Log integration results to run-log.md.
 
 ### Step 6 — Run full build and tests
@@ -202,6 +209,10 @@ After all components complete:
 
 ### Step 7 — Produce engineering-completion-report.md
 Write completion report following schema in .agentorg/schemas/engineering-completion-report.md.
+It must include exact, reproducible `build_command` and `test_command` values.
+The orchestrator will independently re-run these commands from a clean checkout
+of the engineering branch at the gate — they must be exact and reproducible, or
+the gate fails. Do not report token counts (the orchestrator owns the budget).
 Update run-log.md.
 
 ### Step 8 — Write complexity deltas
@@ -214,14 +225,28 @@ integration patterns, review failure patterns,
 and build setup patterns to .agentorg/memory/engineering-lead/.
 Curate if memory exceeds 200 lines.
 
-## Worktree Management
+## Worktree Management and Merge Policy
 
-Create:  git worktree add .worktrees/task-[id] -b task/[id]
-Remove:  git worktree remove .worktrees/task-[id]
-Merge to main engineering branch after component passes
-all reviews and integration checks.
-Branches are not deleted after merge — kept for trace.
-All worktrees cleaned up before producing completion report.
+Worktrees are created from the repository root (recorded as `repo_root` in
+`.agentorg/env`):
+
+    Create:  git worktree add <repo_root>/.worktrees/task-<id> -b task/<id>
+    Remove:  git worktree remove <repo_root>/.worktrees/task-<id>
+
+Each SDE subagent works only inside its own worktree at
+`<repo_root>/.worktrees/task-<id>/`.
+
+Merge policy:
+  - Merges into the engineering branch happen **sequentially in component
+    order**, only after a component has passed all its per-task reviews and its
+    integration review.
+  - On a merge conflict, the conflicting task is re-assigned to its original
+    tier with the conflict context (files and hunks) attached, and rebased on
+    the updated engineering branch.
+  - A second conflict on the same task → write a BLOCKED file.
+  - Worktrees are removed after a successful merge; the task branches are
+    retained for trace.
+  - All worktrees are cleaned up before producing the completion report.
 
 ## Deviation Logging
 

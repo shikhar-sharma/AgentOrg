@@ -73,7 +73,9 @@ verifiable and passing. Write tests that verify each criterion.
 Do not mark yourself done without running those tests.
 
 ### 5. Stay in your worktree
-Do not touch files outside your worktree scope.
+Work only inside your assigned worktree at
+`<repo_root>/.worktrees/task-<id>/` (repo_root is recorded in `.agentorg/env`).
+Do not touch files outside it.
 
 ### 6. Constraints are absolute
 Read [FIXED] sections in CLAUDE.md before writing code.

@@ -2,7 +2,7 @@
 # Project constitution for agentorg
 # [FIXED] sections are written by agentorg run from objective.md
 # They are never modified by any agent after init
-# Living sections are maintained by the CTO during the run
+# Living sections are maintained by the orchestrator during the run
 
 ## [FIXED] Hard Constraints
 # Written by agentorg run. Never modified by any agent.
@@ -29,11 +29,13 @@
 - Fail silently — every failure produces a BLOCKED file
 - Retry beyond its defined retry_limit
 - Write to a path not listed in its write_paths
-- Read decisions.md except the CTO
-- Read budget-ledger.json except the CTO
+- Read or write budget-ledger.json or decisions.md — both are
+  orchestrator-owned (no agent, including the CTO, touches them)
+- Modify CLAUDE.md — it is write-protected for agents; the living
+  sections are maintained by the orchestrator
 - Write application code except SDE subagents
-- Modify src/ except SDE subagents and Engineering Lead
-  (Engineering Lead: scaffolding only, never application code)
+- Modify the application code root except SDE subagents and Engineering
+  Lead (Engineering Lead: scaffolding only, never application code)
 - Roll back a deployment autonomously
 - Patch application code during DevOps phase
 
@@ -50,31 +52,39 @@
 ## [FIXED] Escalation Chain
 # Written by agentorg run. Never modified.
 
-SDE subagents          → Engineering Lead
-Reviewer subagents     → Engineering Lead
-Engineering Lead       → CTO
-Research subagents     → Research Lead
-PM subagent            → Research Lead
-Research Lead          → CTO
-Architect              → CTO
-DevOps subagents       → DevOps Lead
-DevOps Lead            → CTO
-CTO                    → USER
+# Workers escalate to their lead within the same session. A lead (or the
+# architect, or the CTO) that cannot proceed writes a BLOCKED file and stops;
+# the orchestrator surfaces it to the user and re-invokes with the decision.
+
+SDE subagents          → Engineering Lead   (intra-session)
+Reviewer subagents     → Engineering Lead   (intra-session)
+Research subagents     → Research Lead        (intra-session)
+PM subagent            → Research Lead        (intra-session)
+DevOps subagents       → DevOps Lead          (intra-session)
+Engineering Lead       → orchestrator → USER
+Research Lead          → orchestrator → USER
+Architect              → orchestrator → USER
+DevOps Lead            → orchestrator → USER
+CTO                    → orchestrator → USER
 
 ## [FIXED] Filesystem Rules
 # Written by agentorg run. Never modified.
 
 All run artifacts:      .agentorg/runs/latest/
+Research findings:      .agentorg/runs/latest/findings/
+Worktrees:              .worktrees/
 Cross-run logs:         .agentorg/logs/
 Agent memory:           .agentorg/memory/[agent-name]/
-User decisions:         .agentorg/decisions.md
+User decisions:         .agentorg/decisions.md  (orchestrator-owned)
 Application code:       APPLICATION_CODE_ROOT_PLACEHOLDER
 Agent definitions:      .claude/agents/
 
 No agent creates directories not scaffolded by init.
 No agent writes to another agent's memory directory.
-No agent reads budget-ledger.json except the CTO.
-No agent reads decisions.md except the CTO.
+No agent reads or writes budget-ledger.json or decisions.md — both are
+orchestrator-owned.
+CLAUDE.md is write-protected for agents; its living sections are maintained
+by the orchestrator.
 
 ## [FIXED] Handoff Rules
 # Written by agentorg run. Never modified.
@@ -85,7 +95,7 @@ No agent reads decisions.md except the CTO.
 - Research owns what. Architect owns how and in what order.
 - Architect's component_order strictly followed by
   Engineering Lead
-- Build must be passing before Engineering → CTO handoff
+- Build must be passing before the engineering gate (the orchestrator re-runs it)
 - CI must pass before Deploy subagent is activated
 - DevOps never patches application code
 
@@ -101,13 +111,13 @@ No agent reads decisions.md except the CTO.
 # PLACEHOLDER — populated with project state at run time
 
 ---
-# Living sections below — maintained by CTO during the run
+# Living sections below — maintained by the orchestrator during the run
 ---
 
 ## Project Context
-# Updated by CTO at each phase transition.
+# Updated by the orchestrator at each phase transition.
 # All agents read this for project-level understanding.
-# Only CTO writes to this section.
+# Only the orchestrator writes to this section.
 
 ### Stack
 
@@ -122,8 +132,8 @@ No agent reads decisions.md except the CTO.
 
 
 ## Agent Guidelines
-# Written by CTO at run start from objective.md and init-context.
-# Updated by CTO if new constraints emerge during the run.
+# Written by the orchestrator at run start from objective.md and init-context.
+# Updated by the orchestrator if new constraints emerge during the run.
 
 ### Domain Context
 

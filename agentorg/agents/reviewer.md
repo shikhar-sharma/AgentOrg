@@ -3,7 +3,7 @@ name: reviewer
 display_name: Code Reviewer
 tier: agent
 org: engineering
-model: opus
+model: sonnet
 context: subagent
 memory_scope: none
 tools:
