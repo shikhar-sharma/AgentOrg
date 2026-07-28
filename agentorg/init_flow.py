@@ -166,6 +166,9 @@ def _create_project_env(env_name: str, python_version: str) -> dict:
 # Success criteria generation via Claude API
 # ---------------------------------------------------------------------------
 
+# The one place the drafting model is pinned (G1).
+_HAIKU_MODEL = "claude-haiku-4-5-20251001"
+
 
 def _generate_success_criteria(
     objective_data: dict, env: dict
@@ -207,7 +210,7 @@ def _generate_success_criteria(
     try:
         client = anthropic.Anthropic()
         response = client.messages.create(
-            model="claude-haiku-4-5-20251001",
+            model=_HAIKU_MODEL,
             max_tokens=1024,
             messages=[{"role": "user", "content": prompt}],
         )
@@ -1098,8 +1101,146 @@ def doctor() -> None:
         click.echo("Some prerequisites missing. Fix the above and re-check.")
 
 
+def _draft_objective_via_haiku(answers: dict) -> str | None:
+    """Draft objective.md from wizard answers using one Haiku call (G1).
+
+    Returns the drafted markdown, or None if the API is unavailable.
+    """
+    try:
+        import anthropic
+    except ImportError:
+        return None
+
+    constraints = "\n".join(f"- {c}" for c in answers["constraints"]) or "- (none)"
+    oos = "\n".join(f"- {c}" for c in answers["out_of_scope"]) or "- (none)"
+    code_root_line = (
+        f"Existing code root: {answers['code_root']}"
+        if answers.get("code_root")
+        else "Greenfield project (no existing code)."
+    )
+    budget_line = (
+        f"Budget cap (tokens): {answers['budget_cap']}"
+        if answers.get("budget_cap")
+        else "No budget cap."
+    )
+    prompt = (
+        "Write an objective.md for a multi-agent build system from these "
+        "plain-language answers. Use EXACTLY these sections and formats:\n"
+        "## Goal  (one paragraph, prose, not bullets)\n"
+        "## Constraints  (bullet list)\n"
+        "## Out of Scope  (bullet list)\n"
+        "## Code Root  (a single path, or omit the section if greenfield)\n"
+        "## Budget Cap  (a single integer, or omit the section if none)\n\n"
+        f"What to build: {answers['goal']}\n\n"
+        f"Must stay fixed:\n{constraints}\n\n"
+        f"Do NOT do/touch:\n{oos}\n\n"
+        f"{code_root_line}\n{budget_line}\n\n"
+        "Return ONLY the objective.md content, no preamble."
+    )
+    try:
+        client = anthropic.Anthropic()
+        response = client.messages.create(
+            model=_HAIKU_MODEL,
+            max_tokens=1500,
+            messages=[{"role": "user", "content": prompt}],
+        )
+        return response.content[0].text
+    except Exception:
+        return None
+
+
+def _run_wizard(env: dict) -> bool:
+    """Interactive objective wizard (G1). Returns True if objective.md written."""
+    from agentorg.budget import tokens_from_dollars_blended
+
+    while True:
+        click.echo()
+        goal = click.prompt(
+            "What do you want built or accomplished?", default="", show_default=False
+        ).strip()
+        while not goal:
+            goal = click.prompt("  (required) Describe the goal", default="",
+                                show_default=False).strip()
+
+        constraints = []
+        click.echo("Anything that must stay fixed — languages, databases, "
+                   "systems that can't change? (blank to finish)")
+        while True:
+            c = click.prompt("  -", default="", show_default=False).strip()
+            if not c:
+                break
+            constraints.append(c)
+
+        out_of_scope = []
+        click.echo("Anything we should definitely NOT do or touch? "
+                   "(blank to finish)")
+        while True:
+            c = click.prompt("  -", default="", show_default=False).strip()
+            if not c:
+                break
+            out_of_scope.append(c)
+
+        code_root = None
+        detected_root = env.get("code_root", "src/").rstrip("/")
+        if not env.get("is_greenfield", True):
+            if click.confirm(
+                f"I detected existing code in `{detected_root}` — build on top "
+                f"of it?", default=True
+            ):
+                code_root = detected_root
+
+        budget_cap = None
+        dollars = click.prompt(
+            "Rough budget in dollars? (blank = no cap)", default="",
+            show_default=False
+        ).strip()
+        if dollars:
+            try:
+                budget_cap = tokens_from_dollars_blended(float(dollars.lstrip("$")))
+            except ValueError:
+                click.echo("  (couldn't parse a number — leaving budget uncapped)")
+
+        answers = {
+            "goal": goal,
+            "constraints": constraints,
+            "out_of_scope": out_of_scope,
+            "code_root": code_root,
+            "budget_cap": budget_cap,
+        }
+
+        click.echo()
+        click.echo("Drafting objective.md…")
+        draft = _draft_objective_via_haiku(answers)
+        if draft is None:
+            click.echo("  Drafting API unavailable — falling back to manual "
+                       "objective.md.")
+            return False
+
+        click.echo()
+        click.echo("---- draft objective.md ----")
+        click.echo(draft)
+        click.echo("---- end draft ----")
+        choice = click.prompt(
+            "[a]ccept / [e]dit (open $EDITOR) / [r]estart wizard", default="a"
+        ).strip().lower()[:1]
+
+        if choice == "e":
+            edited = click.edit(draft)
+            if edited is not None:
+                draft = edited
+            with open("objective.md", "w") as f:
+                f.write(draft)
+            return True
+        if choice == "r":
+            continue
+        # accept
+        with open("objective.md", "w") as f:
+            f.write(draft)
+        return True
+
+
 def start() -> None:
-    """agentorg start — full flow: init, wait for objective, run, launch CTO."""
+    """agentorg start — full flow: init, wizard-or-wait, run."""
     import time
 
     click.echo(f"agentorg v{__version__}")
@@ -1131,24 +1272,36 @@ def start() -> None:
     # Step 2: Run init
     initialise()
 
-    # Step 3: Wait for objective.md
+    # Step 3: Obtain objective.md \u2014 wizard or wait-for-file (G1)
     if not os.path.exists("objective.md"):
         click.echo()
-        click.echo(
-            "Waiting for objective.md..."
-        )
-        click.echo(
-            "  Create it and drop it into this directory."
-        )
-        click.echo(
-            "  See objective.template.md for the schema."
-        )
-        click.echo()
-        while not os.path.exists("objective.md"):
-            time.sleep(2)
-        click.echo("  \u2713 objective.md detected!")
-        click.echo()
-        time.sleep(1)  # let file finish writing
+        mode = click.prompt(
+            "No objective.md yet. [w]izard (answer a few questions) or "
+            "[f]ile (wait for objective.md)?",
+            default="w",
+        ).strip().lower()[:1]
+
+        if mode == "w":
+            env = scan_environment()
+            if not _run_wizard(env):
+                # Wizard fell back to manual \u2014 wait for the file.
+                click.echo()
+                click.echo("Waiting for objective.md... drop it into this "
+                           "directory.")
+                while not os.path.exists("objective.md"):
+                    time.sleep(2)
+            click.echo("  \u2713 objective.md ready")
+        else:
+            click.echo()
+            click.echo("Waiting for objective.md...")
+            click.echo("  Create it and drop it into this directory.")
+            click.echo("  See objective.template.md for the schema.")
+            click.echo()
+            while not os.path.exists("objective.md"):
+                time.sleep(2)
+            click.echo("  \u2713 objective.md detected!")
+            click.echo()
+            time.sleep(1)  # let file finish writing
 
     # Step 4: Run \u2014 this launches the orchestrator and exits with its code.
     run()

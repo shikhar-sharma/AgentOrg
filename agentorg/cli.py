@@ -89,6 +89,14 @@ def audit(run_dir):
 
 
 @main.command()
+def status():
+    """Show the latest run's phase, blocker, and budget status (no LLM calls)."""
+    from agentorg.status import status_report
+
+    click.echo(status_report(project_root="."))
+
+
+@main.command()
 def doctor():
     """Check prerequisites and environment readiness."""
     from agentorg.init_flow import doctor
