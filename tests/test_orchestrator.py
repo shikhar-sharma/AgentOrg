@@ -129,6 +129,44 @@ def test_estimation_abort_stops_before_engineering(project, monkeypatch):
     assert "abort" in open(os.path.join(".agentorg", "decisions.md")).read()
 
 
+def _set_cap(cap_tokens):
+    path = os.path.join(".agentorg", "runs", "latest", "budget-ledger.json")
+    led = json.load(open(path))
+    led["cap_tokens"] = cap_tokens
+    json.dump(led, open(path, "w"))
+
+
+def test_devops_cap_check_continue(project, monkeypatch):
+    monkeypatch.setattr(orch.click, "prompt", _proceed_prompt)
+    monkeypatch.setattr(orch.click, "confirm", lambda *a, **k: True)
+    _set_cap(1000)  # tiny cap -> projected devops overrun triggers the check
+    ok = orch.run_orchestrator(project_root=".")
+    assert ok is True
+    run = os.path.join(".agentorg", "runs", "latest")
+    assert os.path.exists(os.path.join(run, "handoffs", "deployment-report.md"))
+    decisions = open(os.path.join(".agentorg", "decisions.md")).read()
+    assert "budget_cap" in decisions
+    assert "Decision: continue" in decisions
+
+
+def test_devops_cap_check_decline_aborts(project, monkeypatch):
+    monkeypatch.setattr(orch.click, "prompt", _proceed_prompt)
+    monkeypatch.setattr(orch.click, "confirm", lambda *a, **k: False)
+    _set_cap(1000)
+    ok = orch.run_orchestrator(project_root=".")
+    assert ok is False
+    run = os.path.join(".agentorg", "runs", "latest")
+    # Engineering finished; devops never ran.
+    assert os.path.exists(
+        os.path.join(run, "handoffs", "engineering-completion-report.md")
+    )
+    assert not os.path.exists(os.path.join(run, "handoffs", "deployment-report.md"))
+    assert "engineering-lead" in _order(project)
+    assert "devops-lead" not in _order(project)
+    decisions = open(os.path.join(".agentorg", "decisions.md")).read()
+    assert "Decision: abort" in decisions
+
+
 def test_resume_skips_completed_phases(project, monkeypatch):
     monkeypatch.setattr(orch.click, "prompt", _proceed_prompt)
     assert orch.run_orchestrator(project_root=".") is True

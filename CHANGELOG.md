@@ -76,6 +76,8 @@ Pre-merge fixes:
   instead of the bashism `source`, so gate re-runs (which execute via
   `/bin/sh`, i.e. dash on Debian/Ubuntu) no longer fail with exit 127 when the
   venv fallback is active.
+- Cap enforcement is now also applied at the devops phase boundary, not only at
+  the estimation pass.
 
 ## 0.2.0 — Feature release
 

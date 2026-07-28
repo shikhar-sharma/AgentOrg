@@ -41,7 +41,7 @@
 #   ./ (code is in this directory)
 
 ## Budget Cap                                   [OPTIONAL]
-# Maximum token budget as an integer.
+# Maximum token budget as an integer (approximate — enforced at phase boundaries).
 # Leave this section out to run ungated.
 # Example: 100000
 

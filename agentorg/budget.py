@@ -302,6 +302,16 @@ def estimate_engineering_and_devops(task_breakdown, tokens_per_unit: float) -> E
     return est
 
 
+def estimate_devops_tokens(tokens_per_unit: float) -> int:
+    """Estimated tokens for the remaining devops phase (devops-lead + ci +
+    deploy), including the retry-overhead factor. Used for the cap check at the
+    devops phase boundary (C5)."""
+    units = (
+        COST_UNITS["devops-lead"] + COST_UNITS["ci"] + COST_UNITS["deploy"]
+    ) * (1.0 + RETRY_OVERHEAD)
+    return int(round(units * tokens_per_unit))
+
+
 # --------------------------------------------------------------------------- #
 # Cap enforcement (C5)
 # --------------------------------------------------------------------------- #

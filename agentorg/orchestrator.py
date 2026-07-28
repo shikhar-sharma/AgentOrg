@@ -586,6 +586,28 @@ class Orchestrator:
             result = self._invoke(agent_name, reinvoke, phase)
             self._handle_blocked_files(phase, agent_name)
 
+    def _devops_cap_check(self) -> bool:
+        """Cap check at the devops boundary (C5). Returns True to continue."""
+        ledger = self._load_ledger()
+        cap = ledger.get("cap_tokens")
+        if not cap or ledger.get("usage_source") == "unavailable":
+            return True
+        calib = budgetmod.load_calibration(self.calibration_path)
+        remaining = budgetmod.estimate_devops_tokens(calib["tokens_per_unit"])
+        overrun, projected, cap = budgetmod.projected_overrun(ledger, remaining)
+        if not overrun:
+            return True
+        self._log("")
+        self._log(f"⚠ Projected total ~{projected:,} tokens would exceed the "
+                  f"cap ({cap:,}) after the devops phase.")
+        proceed = click.confirm("Continue past the budget cap?", default=False)
+        self._append_decision(
+            "orchestrator", "budget_cap",
+            "Projected total exceeds the token cap at the devops boundary",
+            "continue" if proceed else "abort",
+        )
+        return proceed
+
     # ------------------------------------------------------------------ #
     # top-level run
     # ------------------------------------------------------------------ #
@@ -619,6 +641,12 @@ class Orchestrator:
             if phase == "engineering":
                 if not self.estimation_pass():
                     self._log("Run aborted at the estimation pass.")
+                    return False
+
+            # Cap check at the devops phase boundary (C5).
+            if phase == "devops":
+                if not self._devops_cap_check():
+                    self._log("Run aborted at the devops budget checkpoint.")
                     return False
 
             # CTO deployment-brief before devops, if not yet written.
