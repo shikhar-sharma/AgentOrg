@@ -31,4 +31,5 @@ agentorg = [
     "schemas/*.md",
     "templates/*",
     "constitution/*.md",
+    "hooks/*.py",
 ]

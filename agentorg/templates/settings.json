@@ -1,5 +1,35 @@
 {
-  "env": {
-    "CLAUDE_CODE_EXPERIMENTAL_AGENT_TEAMS": "1"
+  "permissions": {
+    "deny": [
+      "Write(./objective.md)",
+      "Edit(./objective.md)",
+      "Write(./CLAUDE.md)",
+      "Edit(./CLAUDE.md)",
+      "Write(./.agentorg/schemas/**)",
+      "Edit(./.agentorg/schemas/**)",
+      "Write(./.agentorg/calibration.json)",
+      "Edit(./.agentorg/calibration.json)",
+      "Write(./.agentorg/decisions.md)",
+      "Edit(./.agentorg/decisions.md)",
+      "Write(./.agentorg/config.json)",
+      "Edit(./.agentorg/config.json)",
+      "Write(./.agentorg/runs/*/init-context.md)",
+      "Edit(./.agentorg/runs/*/init-context.md)",
+      "Write(./.agentorg/runs/*/budget-ledger.json)",
+      "Edit(./.agentorg/runs/*/budget-ledger.json)"
+    ]
+  },
+  "hooks": {
+    "PreToolUse": [
+      {
+        "matcher": "Write|Edit",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "python3 \"$CLAUDE_PROJECT_DIR/.agentorg/hooks/guard.py\""
+          }
+        ]
+      }
+    ]
   }
 }

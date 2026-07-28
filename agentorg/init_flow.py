@@ -571,6 +571,19 @@ def _copy_agents(code_root: str = "src/") -> None:
         (agents_dst / agent_file.name).write_text(content)
 
 
+def _install_hooks() -> None:
+    """Install the PreToolUse guard hook to .agentorg/hooks/ (Workstream E2)."""
+    hooks_src = _PACKAGE_DIR / "hooks" / "guard.py"
+    hooks_dst_dir = Path(".agentorg") / "hooks"
+    hooks_dst_dir.mkdir(parents=True, exist_ok=True)
+    dst = hooks_dst_dir / "guard.py"
+    shutil.copy2(hooks_src, dst)
+    try:
+        os.chmod(dst, 0o755)
+    except OSError:
+        pass
+
+
 def _copy_schemas() -> None:
     """Copy schema .md files from the package bundle to .agentorg/schemas/."""
     schemas_src = _PACKAGE_DIR / "schemas"
@@ -913,6 +926,7 @@ def run() -> None:
     # ------------------------------------------------------------------
     _copy_agents(env.get("code_root", "src/"))
     _copy_schemas()
+    _install_hooks()
 
     # ------------------------------------------------------------------
     # Step 8 — Update budget ledger if cap set

@@ -74,6 +74,21 @@ def gate(phase, run_dir):
 
 
 @main.command()
+@click.option(
+    "--run-dir",
+    default=".agentorg/runs/latest",
+    help="Run directory to audit (defaults to the latest run).",
+)
+def audit(run_dir):
+    """Report per-agent write-boundary violations from the write-audit log."""
+    from agentorg.audit import audit_run
+
+    result = audit_run(run_dir=run_dir)
+    click.echo(result.report())
+    raise SystemExit(0 if not result.violations else 1)
+
+
+@main.command()
 def doctor():
     """Check prerequisites and environment readiness."""
     from agentorg.init_flow import doctor
