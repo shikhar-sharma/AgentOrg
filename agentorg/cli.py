@@ -52,6 +52,28 @@ def resume(timestamp, from_phase):
 
 
 @main.command()
+@click.argument(
+    "phase",
+    type=click.Choice(
+        ["research", "architect", "engineering", "devops"],
+        case_sensitive=False,
+    ),
+)
+@click.option(
+    "--run-dir",
+    default=".agentorg/runs/latest",
+    help="Run directory to gate (defaults to the latest run).",
+)
+def gate(phase, run_dir):
+    """Run a deterministic verification gate for a phase."""
+    from agentorg.gates import run_gate
+
+    result = run_gate(phase.lower(), run_dir=run_dir)
+    click.echo(result.report())
+    raise SystemExit(0 if result.passed else 1)
+
+
+@main.command()
 def doctor():
     """Check prerequisites and environment readiness."""
     from agentorg.init_flow import doctor

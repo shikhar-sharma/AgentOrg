@@ -15,10 +15,13 @@ deployed_at: string
 deployment_notes: string | null
 
 ## Success Criteria Verification
+# verification_command is re-executed by the orchestrator at the devops gate
+# when non-null (exit 0 required).
 criteria:
   - criterion: string
     met: bool
     verification_method: string
+    verification_command: string | null
     evidence: string
 
 ## Infrastructure State
@@ -31,7 +34,3 @@ infrastructure:
 ## Rollback Status
 rollback_required: bool
 rollback_reason: string | null
-
-## Budget Consumed
-tokens_used: int
-tokens_remaining: int | null

@@ -28,7 +28,3 @@ questions:
     impact: enum[high, low]
     recommendation: string
     affects_tasks: string[]
-
-## Budget Consumed
-tokens_used: int
-tokens_remaining: int | null
