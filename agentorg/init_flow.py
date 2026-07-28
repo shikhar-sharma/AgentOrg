@@ -46,6 +46,40 @@ def _write_if_absent(path: str, content: str) -> bool:
     return True
 
 
+_GITIGNORE_BLOCK = (
+    "# agentorg\n"
+    ".agentorg/*\n"
+    "!.agentorg/decisions.md\n"
+    ".worktrees/\n"
+)
+
+
+def _ensure_gitignore() -> bool:
+    """Ensure the project .gitignore contains the agentorg block idempotently.
+
+    Uses the wildcard pattern ``.agentorg/*`` (not ``.agentorg/``) so the
+    negation ``!.agentorg/decisions.md`` can take effect — a directory-level
+    ignore cannot be negated (Workstream D5, frozen decision 3). Returns True if
+    the file was created or modified.
+    """
+    path = ".gitignore"
+    if not os.path.exists(path):
+        with open(path, "w") as f:
+            f.write(_GITIGNORE_BLOCK)
+        return True
+
+    with open(path, "r") as f:
+        existing = f.read()
+    if "# agentorg" in existing:
+        return False
+
+    with open(path, "a") as f:
+        if existing and not existing.endswith("\n"):
+            f.write("\n")
+        f.write("\n" + _GITIGNORE_BLOCK)
+    return True
+
+
 def _wait_for_enter() -> None:
     """Block until the user presses enter."""
     try:
@@ -69,6 +103,18 @@ def _detect_python_version(constraints: list[str]) -> str:
         if m:
             return m.group(1)
     return "3.10"
+
+
+def _venv_run_prefix(prefix: str) -> str:
+    """Build the venv activation run-prefix using POSIX dot-sourcing.
+
+    Gate re-runs execute commands via ``subprocess.run(shell=True)``, which uses
+    ``/bin/sh`` (dash on Debian/Ubuntu). ``source`` is a bashism and fails under
+    dash with exit 127; the POSIX ``.`` builtin works identically in dash, bash,
+    and zsh, so it is strictly safer everywhere (including agent Bash sessions,
+    which embed this same prefix from CLAUDE.md's Environment Isolation section).
+    """
+    return f". {prefix}/bin/activate &&"
 
 
 def _create_project_env(env_name: str, python_version: str) -> dict:
@@ -132,6 +178,9 @@ def _create_project_env(env_name: str, python_version: str) -> dict:
 # Success criteria generation via Claude API
 # ---------------------------------------------------------------------------
 
+# The one place the drafting model is pinned (G1).
+_HAIKU_MODEL = "claude-haiku-4-5-20251001"
+
 
 def _generate_success_criteria(
     objective_data: dict, env: dict
@@ -173,7 +222,7 @@ def _generate_success_criteria(
     try:
         client = anthropic.Anthropic()
         response = client.messages.create(
-            model="claude-haiku-4-5-20251001",
+            model=_HAIKU_MODEL,
             max_tokens=1024,
             messages=[{"role": "user", "content": prompt}],
         )
@@ -517,14 +566,37 @@ def _populate_claude_md(
 # ---------------------------------------------------------------------------
 
 
-def _copy_agents() -> None:
-    """Copy all agent .md files from the package bundle to .claude/agents/."""
+def _copy_agents(code_root: str = "src/") -> None:
+    """Copy agent .md files to .claude/agents/, substituting {{CODE_ROOT}}.
+
+    Agent definitions reference application paths as ``{{CODE_ROOT}}`` rather
+    than a hardcoded ``src/`` (Workstream D3). At copy time the placeholder is
+    replaced with the actual code root (from the env scan / objective). For a
+    greenfield project the code root is ``src/``, so the substituted value is
+    identical to the historical behaviour.
+    """
+    code_root = (code_root or "src/").rstrip("/") + "/"
     agents_src = _PACKAGE_DIR / "agents"
     agents_dst = Path(".claude") / "agents"
     agents_dst.mkdir(parents=True, exist_ok=True)
 
     for agent_file in agents_src.glob("*.md"):
-        shutil.copy2(agent_file, agents_dst / agent_file.name)
+        content = agent_file.read_text()
+        content = content.replace("{{CODE_ROOT}}", code_root)
+        (agents_dst / agent_file.name).write_text(content)
+
+
+def _install_hooks() -> None:
+    """Install the PreToolUse guard hook to .agentorg/hooks/ (Workstream E2)."""
+    hooks_src = _PACKAGE_DIR / "hooks" / "guard.py"
+    hooks_dst_dir = Path(".agentorg") / "hooks"
+    hooks_dst_dir.mkdir(parents=True, exist_ok=True)
+    dst = hooks_dst_dir / "guard.py"
+    shutil.copy2(hooks_src, dst)
+    try:
+        os.chmod(dst, 0o755)
+    except OSError:
+        pass
 
 
 def _copy_schemas() -> None:
@@ -567,6 +639,9 @@ def initialise() -> None:
             created_any = True
         else:
             click.echo(f"  ~ {filepath} exists")
+
+    if _ensure_gitignore():
+        click.echo("  \u2713 Updated .gitignore")
 
     if not created_any:
         click.echo()
@@ -632,10 +707,20 @@ def run() -> None:
 
         env["detected_stack"] = _detect_stack([code_root_dir])
 
-    # Git init if needed (before displaying git status)
-    if env.get("has_git", False):
+    # Repository root resolution (Workstream D2). If the resolved code root
+    # already contains a .git, that is the canonical repo — do NOT git init at
+    # cwd. If neither cwd nor code root has a repo, git init at cwd (greenfield).
+    # repo_root is recorded in .agentorg/env; worktrees and gate re-runs use it.
+    code_root_value = env.get("code_root", "src/")
+    code_root_dir = code_root_value.rstrip("/") or "."
+    if os.path.isdir(os.path.join(code_root_dir, ".git")):
+        repo_root = code_root_dir
+        git_display = f"existing repo ({repo_root})"
+    elif os.path.isdir(".git"):
+        repo_root = "."
         git_display = "initialised"
     else:
+        repo_root = "."
         try:
             subprocess.run(
                 ["git", "init"], capture_output=True, text=True, timeout=10
@@ -716,9 +801,7 @@ def run() -> None:
             click.echo(
                 f"  \u2713 Venv: .venv (Python {python_version})"
             )
-            env_run_prefix = (
-                f"source {project_env['prefix']}/bin/activate &&"
-            )
+            env_run_prefix = _venv_run_prefix(project_env["prefix"])
         else:
             click.echo(f"  \u2717 {project_env['reason']}")
             click.echo(
@@ -734,6 +817,8 @@ def run() -> None:
             f.write(f"name={project_env['name']}\n")
             f.write(f"prefix={project_env['prefix']}\n")
             f.write(f"run_prefix={env_run_prefix}\n")
+            f.write(f"repo_root={repo_root}\n")
+            f.write(f"code_root={code_root_dir}\n")
     else:
         # Non-Python stack — use native build tools (Maven, Gradle, npm, etc.)
         click.echo()
@@ -752,6 +837,8 @@ def run() -> None:
             f.write("prefix=\n")
             f.write("run_prefix=\n")
             f.write(f"stack={','.join(detected_stack)}\n")
+            f.write(f"repo_root={repo_root}\n")
+            f.write(f"code_root={code_root_dir}\n")
 
     # ------------------------------------------------------------------
     # Touchpoint 4 — Prior run notice
@@ -850,8 +937,9 @@ def run() -> None:
     # ------------------------------------------------------------------
     # Step 7 — Copy agent files and schemas
     # ------------------------------------------------------------------
-    _copy_agents()
+    _copy_agents(env.get("code_root", "src/"))
     _copy_schemas()
+    _install_hooks()
 
     # ------------------------------------------------------------------
     # Step 8 — Update budget ledger if cap set
@@ -860,8 +948,7 @@ def run() -> None:
         ledger_path = os.path.join(run_dir, "budget-ledger.json")
         with open(ledger_path, "r") as f:
             ledger = json.load(f)
-        ledger["cap"] = objective_data["budget_cap"]
-        ledger["remaining"] = objective_data["budget_cap"]
+        ledger["cap_tokens"] = objective_data["budget_cap"]
         with open(ledger_path, "w") as f:
             json.dump(ledger, f, indent=2)
 
@@ -888,10 +975,16 @@ def run() -> None:
     click.echo(f"Project:        {project_type}")
     click.echo(f"Budget cap:     {budget_str}")
     click.echo()
-    click.echo("Next step:")
-    click.echo(
-        '  claude --agent cto "Read .agentorg/runs/latest/init-context.md and begin the run."'
-    )
+
+    # ------------------------------------------------------------------
+    # Launch the orchestrator (Workstream B7). Python drives the run — no
+    # more handing off to an interactive CTO session.
+    # ------------------------------------------------------------------
+    click.echo("Launching orchestrator…")
+    from agentorg.orchestrator import run_orchestrator
+
+    ok = run_orchestrator(project_root=".")
+    raise SystemExit(0 if ok else 1)
 
 
 def doctor() -> None:
@@ -1018,8 +1111,146 @@ def doctor() -> None:
         click.echo("Some prerequisites missing. Fix the above and re-check.")
 
 
+def _draft_objective_via_haiku(answers: dict) -> str | None:
+    """Draft objective.md from wizard answers using one Haiku call (G1).
+
+    Returns the drafted markdown, or None if the API is unavailable.
+    """
+    try:
+        import anthropic
+    except ImportError:
+        return None
+
+    constraints = "\n".join(f"- {c}" for c in answers["constraints"]) or "- (none)"
+    oos = "\n".join(f"- {c}" for c in answers["out_of_scope"]) or "- (none)"
+    code_root_line = (
+        f"Existing code root: {answers['code_root']}"
+        if answers.get("code_root")
+        else "Greenfield project (no existing code)."
+    )
+    budget_line = (
+        f"Budget cap (tokens): {answers['budget_cap']}"
+        if answers.get("budget_cap")
+        else "No budget cap."
+    )
+    prompt = (
+        "Write an objective.md for a multi-agent build system from these "
+        "plain-language answers. Use EXACTLY these sections and formats:\n"
+        "## Goal  (one paragraph, prose, not bullets)\n"
+        "## Constraints  (bullet list)\n"
+        "## Out of Scope  (bullet list)\n"
+        "## Code Root  (a single path, or omit the section if greenfield)\n"
+        "## Budget Cap  (a single integer, or omit the section if none)\n\n"
+        f"What to build: {answers['goal']}\n\n"
+        f"Must stay fixed:\n{constraints}\n\n"
+        f"Do NOT do/touch:\n{oos}\n\n"
+        f"{code_root_line}\n{budget_line}\n\n"
+        "Return ONLY the objective.md content, no preamble."
+    )
+    try:
+        client = anthropic.Anthropic()
+        response = client.messages.create(
+            model=_HAIKU_MODEL,
+            max_tokens=1500,
+            messages=[{"role": "user", "content": prompt}],
+        )
+        return response.content[0].text
+    except Exception:
+        return None
+
+
+def _run_wizard(env: dict) -> bool:
+    """Interactive objective wizard (G1). Returns True if objective.md written."""
+    from agentorg.budget import tokens_from_dollars_blended
+
+    while True:
+        click.echo()
+        goal = click.prompt(
+            "What do you want built or accomplished?", default="", show_default=False
+        ).strip()
+        while not goal:
+            goal = click.prompt("  (required) Describe the goal", default="",
+                                show_default=False).strip()
+
+        constraints = []
+        click.echo("Anything that must stay fixed — languages, databases, "
+                   "systems that can't change? (blank to finish)")
+        while True:
+            c = click.prompt("  -", default="", show_default=False).strip()
+            if not c:
+                break
+            constraints.append(c)
+
+        out_of_scope = []
+        click.echo("Anything we should definitely NOT do or touch? "
+                   "(blank to finish)")
+        while True:
+            c = click.prompt("  -", default="", show_default=False).strip()
+            if not c:
+                break
+            out_of_scope.append(c)
+
+        code_root = None
+        detected_root = env.get("code_root", "src/").rstrip("/")
+        if not env.get("is_greenfield", True):
+            if click.confirm(
+                f"I detected existing code in `{detected_root}` — build on top "
+                f"of it?", default=True
+            ):
+                code_root = detected_root
+
+        budget_cap = None
+        dollars = click.prompt(
+            "Rough budget in dollars? (blank = no cap)", default="",
+            show_default=False
+        ).strip()
+        if dollars:
+            try:
+                budget_cap = tokens_from_dollars_blended(float(dollars.lstrip("$")))
+            except ValueError:
+                click.echo("  (couldn't parse a number — leaving budget uncapped)")
+
+        answers = {
+            "goal": goal,
+            "constraints": constraints,
+            "out_of_scope": out_of_scope,
+            "code_root": code_root,
+            "budget_cap": budget_cap,
+        }
+
+        click.echo()
+        click.echo("Drafting objective.md…")
+        draft = _draft_objective_via_haiku(answers)
+        if draft is None:
+            click.echo("  Drafting API unavailable — falling back to manual "
+                       "objective.md.")
+            return False
+
+        click.echo()
+        click.echo("---- draft objective.md ----")
+        click.echo(draft)
+        click.echo("---- end draft ----")
+        choice = click.prompt(
+            "[a]ccept / [e]dit (open $EDITOR) / [r]estart wizard", default="a"
+        ).strip().lower()[:1]
+
+        if choice == "e":
+            edited = click.edit(draft)
+            if edited is not None:
+                draft = edited
+            with open("objective.md", "w") as f:
+                f.write(draft)
+            return True
+        if choice == "r":
+            continue
+        # accept
+        with open("objective.md", "w") as f:
+            f.write(draft)
+        return True
+
+
 def start() -> None:
-    """agentorg start — full flow: init, wait for objective, run, launch CTO."""
+    """agentorg start — full flow: init, wizard-or-wait, run."""
     import time
 
     click.echo(f"agentorg v{__version__}")
@@ -1051,46 +1282,39 @@ def start() -> None:
     # Step 2: Run init
     initialise()
 
-    # Step 3: Wait for objective.md
+    # Step 3: Obtain objective.md \u2014 wizard or wait-for-file (G1)
     if not os.path.exists("objective.md"):
         click.echo()
-        click.echo(
-            "Waiting for objective.md..."
-        )
-        click.echo(
-            "  Create it and drop it into this directory."
-        )
-        click.echo(
-            "  See objective.template.md for the schema."
-        )
-        click.echo()
-        while not os.path.exists("objective.md"):
-            time.sleep(2)
-        click.echo("  \u2713 objective.md detected!")
-        click.echo()
-        time.sleep(1)  # let file finish writing
+        mode = click.prompt(
+            "No objective.md yet. [w]izard (answer a few questions) or "
+            "[f]ile (wait for objective.md)?",
+            default="w",
+        ).strip().lower()[:1]
 
-    # Step 4: Run
+        if mode == "w":
+            env = scan_environment()
+            if not _run_wizard(env):
+                # Wizard fell back to manual \u2014 wait for the file.
+                click.echo()
+                click.echo("Waiting for objective.md... drop it into this "
+                           "directory.")
+                while not os.path.exists("objective.md"):
+                    time.sleep(2)
+            click.echo("  \u2713 objective.md ready")
+        else:
+            click.echo()
+            click.echo("Waiting for objective.md...")
+            click.echo("  Create it and drop it into this directory.")
+            click.echo("  See objective.template.md for the schema.")
+            click.echo()
+            while not os.path.exists("objective.md"):
+                time.sleep(2)
+            click.echo("  \u2713 objective.md detected!")
+            click.echo()
+            time.sleep(1)  # let file finish writing
+
+    # Step 4: Run \u2014 this launches the orchestrator and exits with its code.
     run()
-
-    # Step 5: Launch CTO
-    click.echo()
-    click.echo("Launching CTO agent...")
-    click.echo()
-    try:
-        subprocess.run(
-            [
-                "claude",
-                "--agent", "cto",
-                "Read .agentorg/runs/latest/init-context.md and begin the run.",
-            ],
-        )
-    except FileNotFoundError:
-        click.echo("  \u2717 Could not launch claude.")
-        click.echo(
-            "    Run manually: claude --agent cto"
-        )
-        raise SystemExit(1)
 
 
 # ---------------------------------------------------------------------------
@@ -1169,10 +1393,17 @@ def _discard_phase_artifacts(run_dir: str, from_phase: str) -> list[str]:
             handoffs = os.path.join(run_dir, "handoffs")
             if phase == "research" and os.path.isdir(handoffs):
                 for f in os.listdir(handoffs):
-                    if f.startswith(("prd-", "finding-", "research-output")):
+                    if f.startswith(("prd-", "research-output", "research-brief")):
                         fp = os.path.join(handoffs, f)
                         os.remove(fp)
                         removed.append(f"handoffs/{f}")
+                # Findings live in their own directory (fault 2).
+                findings = os.path.join(run_dir, "findings")
+                if os.path.isdir(findings):
+                    for f in os.listdir(findings):
+                        if f.startswith("finding-"):
+                            os.remove(os.path.join(findings, f))
+                            removed.append(f"findings/{f}")
             elif phase == "architect" and os.path.isdir(handoffs):
                 for f in os.listdir(handoffs):
                     if f.startswith(("adr-", "task-breakdown")):
@@ -1191,6 +1422,25 @@ def _discard_phase_artifacts(run_dir: str, from_phase: str) -> list[str]:
                         fp = os.path.join(handoffs, f)
                         os.remove(fp)
                         removed.append(f"handoffs/{f}")
+
+    # Clear unresolved blocked files that belong to the discarded phases (B5).
+    discarded = _PHASE_ORDER[_PHASE_ORDER.index(from_phase):]
+    blocked_dir = os.path.join(run_dir, "blocked")
+    if os.path.isdir(blocked_dir):
+        import re as _re
+
+        for f in os.listdir(blocked_dir):
+            if not (f.startswith("blocked-") and f.endswith(".md")):
+                continue
+            fp = os.path.join(blocked_dir, f)
+            try:
+                with open(fp) as bf:
+                    m = _re.search(r"^phase:\s*(\w+)", bf.read(), _re.MULTILINE)
+                if m and m.group(1) in discarded:
+                    os.remove(fp)
+                    removed.append(f"blocked/{f}")
+            except OSError:
+                pass
     return removed
 
 
@@ -1339,41 +1589,16 @@ def resume(
     click.echo()
 
     # ------------------------------------------------------------------
-    # Build the resume prompt for CTO
+    # Resume by re-entering the orchestrator's main loop (B5). Detection is
+    # artifact-based and semantic \u2014 no step numbers. The orchestrator skips
+    # phases whose primary artifact already exists and continues at the first
+    # incomplete phase.
     # ------------------------------------------------------------------
-    completed_summary = ""
-    if completed:
-        completed_names = [_PHASE_DISPLAY[p] for p in completed]
-        completed_summary = (
-            f"The following phases are already complete: "
-            f"{', '.join(completed_names)}. "
-            f"Their artifacts are in .agentorg/runs/latest/handoffs/. "
-            f"Do NOT regenerate these artifacts. "
-        )
-
-    resume_prompt = (
-        f"You are resuming run {timestamp}. "
-        f"Read .agentorg/runs/latest/init-context.md for full context. "
-        f"{completed_summary}"
-        f"Resume from the {_PHASE_DISPLAY[resume_phase]} phase. "
-        f"Read existing artifacts in handoffs/ before proceeding. "
-        f"Continue the lifecycle from Step "
-        f"{_PHASE_ORDER.index(resume_phase) * 3 + 2} of your lifecycle loop."
-    )
-
-    click.echo(f"Launching CTO agent (resuming from {_PHASE_DISPLAY[resume_phase]})...")
+    click.echo(f"Resuming orchestrator from the {_PHASE_DISPLAY[resume_phase]} "
+               f"phase\u2026")
     click.echo()
 
-    try:
-        subprocess.run(
-            ["claude", "--agent", "cto", resume_prompt],
-        )
-    except FileNotFoundError:
-        click.echo("  \u2717 Could not launch claude.")
-        click.echo(
-            "    Run manually:"
-        )
-        click.echo(
-            f'    claude --agent cto "{resume_prompt}"'
-        )
-        raise SystemExit(1)
+    from agentorg.orchestrator import run_orchestrator
+
+    ok = run_orchestrator(project_root=".", run_dir=run_dir)
+    raise SystemExit(0 if ok else 1)

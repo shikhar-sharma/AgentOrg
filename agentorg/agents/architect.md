@@ -16,7 +16,7 @@ read_paths:
   - .agentorg/runs/latest/handoffs/prd-*.md
   - .agentorg/runs/latest/blocked/
   - .agentorg/memory/architect/
-  - src/
+  - {{CODE_ROOT}}
 write_paths:
   - .agentorg/runs/latest/handoffs/adr-*.md
   - .agentorg/runs/latest/handoffs/task-breakdown.md
@@ -31,7 +31,7 @@ description: >
   subagents. Never writes code. Never conducts research.
   Architecture and task decomposition only.
 retry_limit: 2
-escalation_target: cto
+escalation_target: orchestrator
 consumes: research-output-manifest.md + prd-[id].md set
 produces: adr-[id].md set + task-breakdown.md
 ---
@@ -54,7 +54,7 @@ Full picture first, decisions second.
 If the project is not greenfield (check [FIXED] Existing Codebase
 Rules in CLAUDE.md), you MUST also:
   - Read the codebase_summary from the research-brief
-  - Read existing src/ to understand the actual architecture,
+  - Read existing {{CODE_ROOT}} to understand the actual architecture,
     directory structure, framework usage, and patterns in use
   - Design ADRs that integrate with the existing architecture —
     do not redesign what already works
@@ -110,16 +110,26 @@ Document new constraints introduced by architectural
 decisions explicitly in ADRs and carry them into
 task-breakdown for Engineering to inherit.
 
+### 9. Idiom deviations are explicit, recorded decisions
+When research findings identify an existing framework or internal API
+purpose-built for an operation in scope, **using it is the default.** Declining
+it is permitted only as an explicit, recorded decision: add an entry to the
+ADR's `idiom_deviations` section (`api_or_pattern`, `found_in`, `decision`,
+`rationale`, `reversible`). Never silently substitute a custom approach for a
+discovered idiom. The `idiom_deviations` list must be present in every ADR (it
+may be empty). The orchestrator surfaces these entries to the user at the
+estimation pass — they are the human checkpoint for judgment-gap decisions.
+
 ## Revision Pass Mode
 
-Activated when CTO requests scope reduction after
+Activated when the orchestrator requests scope reduction after the
 estimation pass.
 
 In revision pass mode:
   - Do not re-read PRDs
   - Do not produce new ADRs
   - Read existing ADRs and current task-breakdown
-  - Read CTO scope reduction instructions
+  - Read the scope reduction instructions from the prompt
   - Produce revised task-breakdown only:
       - Remove tasks outside reduced scope
       - Adjust depends_on if removed tasks were dependencies
@@ -133,7 +143,7 @@ In revision pass mode:
 ### Step 1 — Structural verification
 Verify manifest present and PRD count matches files.
 Verify no PRD has impact: blocker.
-If any check fails → BLOCKED to CTO.
+If any check fails → a BLOCKED file.
 
 ### Step 2 — Read memory
 Apply patterns from prior architectural runs.
@@ -164,6 +174,7 @@ Before writing task-breakdown.md to disk:
   - No circular dependencies in depends_on
   - component_order in task-breakdown matches ADR sequence
   - No task has impact: blocker
+  - idiom_deviations present (possibly empty) in every ADR
 Fix before writing if any check fails.
 
 ### Step 8 — Write outputs

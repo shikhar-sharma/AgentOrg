@@ -14,6 +14,8 @@ prds:
     file: string
     component: string
 
-## Budget Consumed
-tokens_used: int
-tokens_remaining: int | null
+## Unanswered Rationale
+# Map of unanswered primary question -> rationale for leaving it unanswered.
+# Required (may be an empty map {}). Every primary_questions_unanswered entry
+# must have a rationale here, or the research gate fails.
+unanswered_rationale: {question: string}

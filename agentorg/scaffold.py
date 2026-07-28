@@ -5,7 +5,20 @@ from __future__ import annotations
 import datetime
 import json
 import os
-import subprocess
+
+
+def _default_config() -> dict:
+    """Default .agentorg/config.json — per-phase wall-clock timeouts (B1)."""
+    return {
+        "phase_timeouts_seconds": {
+            "research": 1800,     # 30 min
+            "architect": 1200,    # 20 min
+            "engineering": 7200,  # 120 min
+            "devops": 1800,       # 30 min
+        },
+        "command_timeout_seconds": 900,
+        "gate_retry_limit": 2,
+    }
 
 
 def _touch_if_absent(path: str, content: str = "") -> None:
@@ -16,28 +29,10 @@ def _touch_if_absent(path: str, content: str = "") -> None:
 
 
 def _initial_budget_ledger(timestamp: str) -> str:
-    """Return the initial budget-ledger.json content."""
-    ledger = {
-        "cap": None,
-        "estimated_total": None,
-        "phase_allocations": {
-            "research": None,
-            "architect": None,
-            "engineering": None,
-            "devops": None,
-        },
-        "consumed": {
-            "research": 0,
-            "architect": 0,
-            "engineering": 0,
-            "devops": 0,
-            "cto": 0,
-        },
-        "total_consumed": 0,
-        "remaining": None,
-        "last_updated": datetime.datetime.now().isoformat(),
-    }
-    return json.dumps(ledger, indent=2)
+    """Return the initial budget-ledger.json content (ledger v2, schema 2)."""
+    from agentorg.budget import initial_ledger
+
+    return json.dumps(initial_ledger(), indent=2)
 
 
 def create_run_directory(is_greenfield: bool = True) -> dict:
@@ -48,8 +43,11 @@ def create_run_directory(is_greenfield: bool = True) -> dict:
             (existing codebase has its own structure).
 
     Returns:
-        {"run_dir": str, "timestamp": str, "git_status": str}
-        git_status is "initialised" or "created new repo".
+        {"run_dir": str, "timestamp": str}
+
+    Note: git initialisation is owned by run() (Workstream D2) — this function
+    no longer touches git, so there is a single place that decides the repo
+    root.
     """
     timestamp = datetime.datetime.now().strftime("%Y%m%dT%H%M%S")
     run_dir = os.path.join(".agentorg", "runs", timestamp)
@@ -58,8 +56,10 @@ def create_run_directory(is_greenfield: bool = True) -> dict:
     for subdir in (
         run_dir,
         os.path.join(run_dir, "handoffs"),
+        os.path.join(run_dir, "findings"),
         os.path.join(run_dir, "reviews"),
         os.path.join(run_dir, "blocked"),
+        os.path.join(run_dir, "blocked", "resolved"),
         os.path.join(run_dir, "logs"),
     ):
         os.makedirs(subdir, exist_ok=True)
@@ -90,6 +90,20 @@ def create_run_directory(is_greenfield: bool = True) -> dict:
         "# decisions.md — append-only, persists across runs\n",
     )
 
+    # --- calibration.json (never overwrite — flywheel persists across runs) ---
+    from agentorg.budget import default_calibration
+
+    _touch_if_absent(
+        os.path.join(".agentorg", "calibration.json"),
+        json.dumps(default_calibration(), indent=2),
+    )
+
+    # --- config.json (never overwrite — phase timeouts, C/B) ---
+    _touch_if_absent(
+        os.path.join(".agentorg", "config.json"),
+        json.dumps(_default_config(), indent=2),
+    )
+
     # --- Memory directories (never overwrite contents) ---
     for agent_name in (
         "cto",
@@ -117,23 +131,7 @@ def create_run_directory(is_greenfield: bool = True) -> dict:
     if is_greenfield:
         os.makedirs("src", exist_ok=True)
 
-    # --- Git init if needed ---
-    if os.path.isdir(".git"):
-        git_status = "initialised"
-    else:
-        try:
-            subprocess.run(
-                ["git", "init"],
-                capture_output=True,
-                text=True,
-                timeout=10,
-            )
-            git_status = "created new repo"
-        except (FileNotFoundError, subprocess.TimeoutExpired):
-            git_status = "git not available"
-
     return {
         "run_dir": run_dir,
         "timestamp": timestamp,
-        "git_status": git_status,
     }

@@ -42,7 +42,8 @@ branch: string
 last_commit: string
 test_coverage: string
 build_status: enum[passing]
-
-## Budget Consumed
-tokens_used: int
-tokens_remaining: int | null
+# build_command and test_command are re-run independently by the orchestrator
+# from a clean checkout of the engineering branch; they must be exact and
+# reproducible. The gate requires exit code 0 from each.
+build_command: string
+test_command: string

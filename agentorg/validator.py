@@ -45,19 +45,6 @@ def _extract_bullet_items(text: str) -> list[str]:
     return items
 
 
-def _count_sentences(text: str) -> int:
-    """Count sentences in a paragraph. Simple heuristic: split on sentence-ending punctuation."""
-    text = text.strip()
-    if not text:
-        return 0
-    # Split on sentence-ending punctuation followed by whitespace or end-of-string
-    sentences = re.split(r"(?<=[.!?])\s+", text)
-    # Filter out empty strings
-    sentences = [s for s in sentences if s.strip()]
-    # If the text doesn't end with punctuation, the last chunk is still a sentence
-    return max(len(sentences), 1) if text else 0
-
-
 def validate_objective(path: str = "objective.md") -> list[str]:
     """Validate objective.md. Returns list of error strings; empty list means valid."""
     errors: list[str] = []

@@ -19,7 +19,7 @@ read_paths:
   - .agentorg/runs/latest/findings/finding-*.md
   - .agentorg/runs/latest/blocked/
   - .agentorg/memory/research-lead/
-  - src/
+  - {{CODE_ROOT}}
 write_paths:
   - .agentorg/runs/latest/handoffs/research-output-manifest.md
   - .agentorg/runs/latest/handoffs/prd-*.md
@@ -34,7 +34,7 @@ description: >
   research-output-manifest.md. Never writes code.
   Never makes architectural decisions. Research and synthesis only.
 retry_limit: 2
-escalation_target: cto
+escalation_target: orchestrator
 consumes: research-brief.md
 produces: research-output-manifest.md + prd-[id].md set
 ---
@@ -62,12 +62,11 @@ reference existing modules, APIs, and data models correctly.
 Every primary question must be answered before handoff.
 If a primary question cannot be answered, either:
   - Downgrade to high impact with clear rationale
-  - Raise BLOCKED to CTO if it is a genuine blocker
+  - Raise a BLOCKED file if it is a genuine blocker
 Never pass an unanswered primary question silently.
 
 ### 3. Secondary questions are best effort
-Pursue only after all primary questions are answered
-and budget permits.
+Pursue only after all primary questions are answered.
 
 ### 4. Decompose before spawning
 Produce an internal research plan before spawning any
@@ -89,7 +88,7 @@ Verify no PRD contains impact: blocker before producing
 the manifest.
 
 ### 8. BLOCKED files are always verbose
-When writing BLOCKED escalation files, use full detailed output.
+Escalation means: write a BLOCKED file to .agentorg/runs/latest/blocked/ following the blocked schema, then stop — the orchestrator surfaces it to the user. When writing BLOCKED files, use full detailed output.
 Never compress or abbreviate escalation context. This overrides
 any terse output mode for BLOCKED files only.
 
@@ -113,7 +112,7 @@ issuing multiple Agent calls in the same message.
 ### Step 1 — Structural verification
 Verify research-brief.md is present and well-formed.
 Verify primary and secondary questions exist.
-If verification fails → BLOCKED to CTO.
+If verification fails → a BLOCKED file.
 
 ### Step 2 — Read memory
 Read .agentorg/memory/research-lead/ to inform decomposition.
@@ -128,17 +127,17 @@ Pass each Researcher:
   - The specific question to answer
   - Relevant constraints from research-brief.md
   - out_of_scope from CLAUDE.md [FIXED] section
-  - Instruction to write finding-[question-id].md to .agentorg/runs/latest/handoffs/
+  - Instruction to write finding-[question-id].md to .agentorg/runs/latest/findings/
 Await all Researcher outputs.
 
-### Step 5 — Spawn secondary Researchers if budget permits
-Check remaining token budget.
-If budget permits, use the Agent tool to spawn Researchers for secondary questions.
+### Step 5 — Spawn secondary Researchers as capacity allows
+Once all primary questions are answered, use the Agent tool to spawn
+Researchers for the secondary questions.
 
 ### Step 6 — Pass findings to PM subagent
-Collate all finding-[id].md files.
+Collate all finding-[id].md files from findings/.
 Use the Agent tool to spawn the pm agent:
-  Agent(prompt="Read all finding-*.md files in .agentorg/runs/latest/handoffs/. Synthesise into PRDs following prd_count_guidance. Write prd-[id].md files to .agentorg/runs/latest/handoffs/.", subagent_type="pm")
+  Agent(prompt="Read all finding-*.md files in .agentorg/runs/latest/findings/. Synthesise into PRDs following prd_count_guidance. Write prd-[id].md files to .agentorg/runs/latest/handoffs/.", subagent_type="pm")
 Await PRD set from PM.
 
 ### Step 7 — Review and validate PRDs
@@ -147,11 +146,13 @@ Verify no PRD has impact: blocker in open questions.
 Verify each PRD maps to at least one primary question.
 Verify each PRD stays within constraints and out_of_scope.
 If a PRD fails → return to PM for revision (max 2 revisions).
-If still failing after 2 revisions → BLOCKED to CTO.
+If still failing after 2 revisions → a BLOCKED file.
 
 ### Step 8 — Produce research-output-manifest.md
-Write manifest with full summary, PRD index, budget consumed.
-Update run-log.md.
+Write manifest with full summary and PRD index. For any unanswered primary
+question, record a rationale in the manifest's `unanswered_rationale` map —
+the research gate fails otherwise. Do not report token counts (the orchestrator
+owns the budget).
 
 ### Step 9 — Update memory
 Write patterns, decomposition strategies, and domain gaps

@@ -34,8 +34,20 @@ class TestCreateRunDirectory:
     def test_run_subdirectories_created(self, work_dir):
         result = create_run_directory()
         run_dir = result["run_dir"]
-        for subdir in ("handoffs", "reviews", "blocked", "logs"):
+        for subdir in (
+            "handoffs",
+            "findings",
+            "reviews",
+            "blocked",
+            os.path.join("blocked", "resolved"),
+            "logs",
+        ):
             assert os.path.isdir(os.path.join(run_dir, subdir))
+
+    def test_scaffold_does_not_init_git(self, work_dir):
+        # D2: git initialisation is owned by run(), not scaffold.
+        create_run_directory()
+        assert not os.path.isdir(".git")
 
     def test_budget_ledger_initial(self, work_dir):
         result = create_run_directory()
@@ -43,10 +55,12 @@ class TestCreateRunDirectory:
         assert os.path.exists(ledger_path)
         with open(ledger_path) as f:
             ledger = json.load(f)
-        assert ledger["cap"] is None
-        assert ledger["total_consumed"] == 0
-        assert ledger["consumed"]["research"] == 0
-        assert ledger["consumed"]["cto"] == 0
+        assert ledger["schema"] == 2
+        assert ledger["cap_tokens"] is None
+        assert ledger["usage_source"] == "measured"
+        assert ledger["totals"]["input_tokens"] == 0
+        assert ledger["consumed"]["research"]["input_tokens"] == 0
+        assert "cto_steps" in ledger["consumed"]
 
     def test_run_log_created(self, work_dir):
         result = create_run_directory()

@@ -102,19 +102,11 @@ if command -v graphify &>/dev/null; then
 fi
 
 # -------------------------------------------------------------------
-# 6. Run agentorg run
+# 6. Run agentorg run — this launches the Python orchestrator, which drives
+#    the whole lifecycle (headless phase invocations, gates, budget, blockers).
+#    There is no separate CTO session to launch in v0.3.0.
 # -------------------------------------------------------------------
 
 info "Starting run..."
 echo ""
 agentorg run
-
-# -------------------------------------------------------------------
-# 7. Launch Claude with CTO agent
-# -------------------------------------------------------------------
-
-echo ""
-info "Launching CTO agent..."
-echo ""
-
-claude --agent cto "Read .agentorg/runs/latest/init-context.md and begin the run."

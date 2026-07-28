@@ -13,11 +13,11 @@ tools:
 skills: []
 read_paths:
   - CLAUDE.md
-  - src/
+  - {{CODE_ROOT}}
   - .agentorg/runs/latest/handoffs/task-breakdown.md
   - .agentorg/runs/latest/handoffs/adr-*.md
 write_paths:
-  - src/
+  - {{CODE_ROOT}}
 description: >
   Activated by Engineering Lead for moderate tasks — multiple
   files, some external dependencies, limited integration with
