@@ -2,7 +2,9 @@
 
 ## Description
 
-agentorg is a structured multi-agent system for building production-grade software on real codebases, not just greenfield demos. Instead of loosely coordinated “bags of agents,” it enforces a strict lifecycle — Research, Architecture, Engineering, DevOps — where every phase produces schema-validated artifacts that must pass verification gates before progressing. Governed by a constitutional rule set and a central CTO agent that validates decisions, manages budget, and prevents error propagation, agentorg closes the planner-coder gap and ensures reliable handoffs between agents. The result is a disciplined, cost-aware orchestration framework that turns autonomous agents into a coherent, production-ready engineering pipeline.
+agentorg is a structured multi-agent system for building production-grade software on real codebases, not just greenfield demos. Instead of loosely coordinated “bags of agents,” it enforces a strict lifecycle — Research, Architecture, Engineering, DevOps — where every phase produces schema-validated artifacts that must pass **deterministic verification gates** before progressing.
+
+In **v0.3.0 the orchestrator is Python, not an LLM.** Phase sequencing, gate validation, budget accounting, retry limits, escalation routing, and liveness are all code with exit codes. LLM agents are invoked headlessly per phase and do only judgment work. Gates are real programs (they even re-run your build and test commands independently), the budget ledger contains only measured token counts, and the system needs **zero experimental Claude Code features**.
 
 Drop in an objective. Run one command. Get working software.
 
@@ -17,9 +19,9 @@ agentorg start
 
 That's it. `agentorg start` will:
 1. Create `objective.template.md` (schema reference) and project config
-2. Wait for you to create `objective.md`
+2. Offer a **plain-language wizard** to draft `objective.md` for you, or wait for you to drop one in
 3. Validate, scan your environment, check prerequisites
-4. Scaffold the run and launch the CTO agent
+4. Scaffold the run and launch the **Python orchestrator**, which drives the whole lifecycle autonomously (you're only prompted for the estimation checkpoint and any blockers)
 
 ### Creating objective.md
 
@@ -66,69 +68,144 @@ and it will read, understand, and build on top of it:
 The system surveys the existing architecture, follows existing patterns, and
 runs existing tests after every change to ensure nothing breaks.
 
-If [Graphify](https://github.com/safishamsi/graphify) is installed, the CTO
-automatically builds a code knowledge graph before the run starts, giving
-every downstream agent a structural map of the codebase.
+If [Graphify](https://github.com/safishamsi/graphify) is installed, the CTO's
+survey-and-brief step builds a code knowledge graph before research starts,
+giving every downstream agent a structural map of the codebase.
 
 ## How it works
 
+The **Python orchestrator** sits at the top. For each phase it builds a prompt,
+invokes that phase's lead agent **headlessly** (`claude -p --agent <lead>
+--output-format json`), folds the measured token usage into the budget ledger,
+then runs a **deterministic gate**. A phase advances only when its gate exits 0.
+
 ```
-You create objective.md
-         |
-agentorg start validates and scans your environment
-         |
-CTO orchestrates the full lifecycle:
-  Research Lead  -> PRDs
-  Architect      -> ADRs + Task Breakdown
-  Engineering Lead -> SDE subagents -> Code + Reviews
-  DevOps Lead    -> CI + Deploy
-         |
+You create objective.md  (or use the wizard)
+         │
+agentorg run  →  Python ORCHESTRATOR  (sequences phases, runs gates,
+         │                             measures budget, routes blockers)
+         │
+         ├─ CTO (judgment step) ──────────── writes research-brief.md
+         │
+         ├─ Research Lead  ─ headless ─▶  findings + PRDs + manifest
+         │        └─ spawns Researcher / PM subagents in its own session
+         │   gate research  ✅
+         │
+         ├─ Architect      ─ headless ─▶  ADRs + task-breakdown
+         │   gate architect  ✅   →  ESTIMATION PASS ($ range, your OK)
+         │
+         ├─ Engineering Lead ─ headless ─▶  code + reviews + completion report
+         │        └─ spawns SDE / reviewer subagents in its own session
+         │   gate engineering  ✅  (re-runs your build_command & test_command)
+         │
+         ├─ CTO (judgment step) ──────────── writes deployment-brief.md
+         │
+         └─ DevOps Lead    ─ headless ─▶  CI + deploy + deployment report
+             gate devops  ✅  (re-runs each verification_command)
+         │
 Working software
 ```
+
+The leads still spawn their own subagents via the built-in agent mechanism —
+that part runs *inside* each lead's headless session, with no experimental flag.
 
 ## The org chart
 
 ```
-CTO (Opus)
-+-- Research Lead (Opus)
-|   +-- Researcher subagents (Sonnet)
-|   +-- PM subagent (Sonnet)
-+-- Architect (Opus)
-+-- Engineering Lead (Opus)
-|   +-- SDE1 subagents (Sonnet) -- simple tasks
-|   +-- SDE2 subagents (Sonnet) -- moderate tasks
-|   +-- SDE3 subagents (Opus)   -- complex tasks
-|   +-- Reviewer subagents (Opus)
-+-- DevOps Lead (Opus)
-    +-- CI subagent (Sonnet)
-    +-- Deploy subagent (Sonnet)
+Python orchestrator  (deterministic — not an LLM)
+├── CTO (Opus)  — two judgment steps only: research-brief, deployment-brief
+├── Research Lead (Opus)     ── headless top-level session
+│   ├── Researcher subagents (Sonnet)
+│   └── PM subagent (Sonnet)
+├── Architect (Opus)         ── headless top-level session
+├── Engineering Lead (Opus)  ── headless top-level session
+│   ├── SDE1 subagents (Sonnet) — simple tasks
+│   ├── SDE2 subagents (Sonnet) — moderate tasks
+│   ├── SDE3 subagents (Opus)   — complex tasks
+│   ├── Reviewer (Sonnet)        — reviews SDE1/SDE2 work
+│   └── Reviewer-senior (Opus)   — reviews SDE3 work + component integration
+└── DevOps Lead (Opus)       ── headless top-level session
+    ├── CI subagent (Sonnet)
+    └── Deploy subagent (Sonnet)
 ```
 
 ## CLI commands
 
 ```
-agentorg start     Full flow: init, wait for objective, run, launch CTO
-agentorg init      Create template and config files only
-agentorg run       Validate and scaffold only (no CTO launch)
+agentorg start     Full flow: init, wizard-or-wait for objective, run
+agentorg init      Create template, config, .gitignore, hooks
+agentorg run       Validate + scaffold + launch the orchestrator
 agentorg resume    Resume a previous run from where it stopped
+agentorg gate P    Run a phase gate standalone (research|architect|engineering|devops)
+agentorg status    Show the latest run's phase/blocker/budget status (no LLM calls)
+agentorg audit     Report per-agent write-boundary violations for the latest run
 agentorg doctor    Check all prerequisites
 agentorg version   Print version
 ```
 
-### Running manually (step by step)
+`agentorg run` **is** the run — it launches the orchestrator itself. There is no
+separate `claude --agent cto` command to run in v0.3.0.
 
-If `agentorg start` doesn't suit your workflow, you can run each step yourself:
+### Gates
+
+Each gate is deterministic code with an exit code, callable standalone:
 
 ```bash
-agentorg init                  # creates template + config files
-# ... create objective.md ...
-agentorg run                   # validate, scan, scaffold
-claude --agent cto "Read .agentorg/runs/latest/init-context.md and begin the run."
+agentorg gate engineering    # parses the completion report, cross-checks task
+                             # coverage, then re-runs build_command & test_command
+                             # from a clean checkout and requires exit 0 from each
 ```
 
-The last command launches Claude Code with the CTO agent and passes the
-initial prompt as a positional argument. The CTO reads the init context and
-autonomously orchestrates the full lifecycle.
+Gates never trust an agent's self-attestation. The engineering gate re-runs your
+build and tests; the devops gate re-runs each success criterion's
+`verification_command`; if a report claims a passing build but the re-run fails,
+the gate names the discrepancy.
+
+### Status and audit
+
+```bash
+agentorg status   # ✓/▶/• per phase, unresolved blockers, tokens + dollars spent
+                  # (measured), calibration state — safe to run in a second terminal
+agentorg audit    # every write the guard hook logged, checked against each
+                  # agent's declared write_paths
+```
+
+## Budget: measured, calibrated, dollar-denominated
+
+The budget ledger contains **only measured numbers** — no LLM ever writes a
+token count. After every headless invocation the orchestrator folds the CLI's
+reported usage (including subagent consumption) into
+`budget-ledger.json`.
+
+- **Estimation pass.** After the architect gate, the orchestrator computes an
+  estimate purely from the parsed task-breakdown (invocation counts × effort
+  units × calibrated tokens-per-unit), converts it to a **dollar range** via
+  `agentorg/pricing.py`, surfaces any architect `idiom_deviations` for your
+  review, and asks: proceed / reduce scope / abort.
+- **Calibration flywheel.** Each completed run records estimated-vs-actual and
+  recomputes tokens-per-unit as the median of observed runs, so estimates get
+  better over time.
+- **Graceful degradation.** If token usage can't be measured on your Claude Code
+  version, the ledger says so plainly and cap enforcement is disabled — the
+  system never fabricates numbers to fill the gap.
+
+Set a rough budget in dollars in the wizard, or an integer token cap via
+`## Budget Cap` in objective.md. Caps are checked at each phase boundary.
+
+## Constitution: enforced vs audited
+
+Be precise about what is guaranteed:
+
+- **Enforced** (deterministic): global write invariants — no agent may write
+  `objective.md`, `CLAUDE.md`, the schemas, the ledger, decisions, calibration,
+  config, or init-context. These are blocked by `settings.json` deny rules **and**
+  a PreToolUse guard hook.
+- **Audited** (reported, not blocked): per-agent `write_paths` boundaries. The
+  guard hook logs every allowed write with the acting agent's identity;
+  `agentorg audit` reports any write that fell outside an agent's declared
+  boundary.
+
+The docs never claim enforcement where there is only audit.
 
 ## Resuming a run
 

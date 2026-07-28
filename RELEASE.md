@@ -1,3 +1,41 @@
+# agentorg v0.3.0 — Release Notes
+
+**The orchestrator is now Python, not an LLM.** v0.2.0 made an LLM (the CTO) the
+process supervisor: it sequenced phases, eyeballed artifacts against markdown
+schemas, and maintained a budget ledger it could not actually measure — and it
+depended on an experimental Claude Code flag for nested subagents. v0.3.0
+inverts this.
+
+Why the inversion:
+
+- **Gates are code, not prompts.** Every "verification gate" is a deterministic
+  program with an exit code (`agentorg gate <phase>`). The engineering and devops
+  gates independently **re-run** the build, test, and verification commands and
+  compare against the report — self-attestation is never trusted. A report that
+  claims a passing build while the re-run fails is named as a discrepancy.
+- **The budget is measured.** The ledger contains only measured token counts
+  (folded from the CLI's `--output-format json` usage, subagents included) or is
+  explicitly marked unavailable. No LLM writes a token count. Estimates are
+  dollar-denominated and calibrated per project.
+- **No experimental dependencies.** Subagent spawning from a headless top-level
+  session works without any experimental flag, verified on the current CLI; the
+  flag has been removed.
+- **Enforced vs audited, stated honestly.** Global write invariants are
+  *enforced* by `settings.json` deny rules plus a PreToolUse guard hook. Per-agent
+  `write_paths` boundaries are *audited* (`agentorg audit`), not blocked. The
+  documentation no longer claims enforcement where there is only audit.
+
+This release note supersedes the framing in the v0.1.0 notes below. Where the
+earlier text says the CTO "validates" or that permissions are "enforced
+throughout the run," read: the **Python orchestrator** validates via code, and
+per-agent boundaries are **audited** while global invariants are enforced.
+
+See `CHANGELOG.md` for the full 0.3.0 entry (Added / Changed / Removed / Fixed,
+including the six structural fault fixes) and `IMPLEMENTATION_NOTES.md` for the
+Phase-0 capability verification.
+
+---
+
 # agentorg v0.1.0 — Release Notes
 
 ## The landscape
@@ -134,12 +172,13 @@ integration points. This directly addresses the planner-coder gap: the
 Architect's output is precise enough that an SDE agent can implement it
 without guessing intent.
 
-**A CTO that validates, not just routes.** The CTO agent doesn't simply
-pass artifacts from one phase to the next. It runs structural verification
-at every transition, checks for unresolved blockers, manages the budget
-ledger, and writes to a decisions log so it never asks the user the same
-question twice. It's a validation bottleneck by design — the chokepoint
-that catches errors before they compound.
+**A Python orchestrator that validates, not just routes.** As of v0.3.0 the
+orchestrator (not an LLM) passes artifacts between phases. It runs the
+deterministic gate at every transition, detects unresolved blockers, folds
+measured usage into the budget ledger, and appends to a decisions log so the
+user is never asked the same question twice. It's a validation bottleneck by
+design — the chokepoint that catches errors before they compound. (The CTO is
+reduced to two judgment steps: the research brief and the deployment brief.)
 
 **Tiered model assignment.** Not every task needs the most expensive model.
 Research leads and architects run on Opus (deep reasoning). SDE1 workers
@@ -158,11 +197,12 @@ every agent invocation. This is not an afterthought — it's step 6 of a
 user confirmation.
 
 **Constitutional constraints, not suggestions.** CLAUDE.md contains
-`[FIXED]` sections that no agent can modify. Hard constraints, out-of-scope
-boundaries, and agent permissions are written once at init and enforced
-throughout the run. This is qualitatively different from "please follow
-these guidelines" — it's a governance layer that every agent reads before
-producing any output. A constraint violation is always severity: critical.
+`[FIXED]` sections written once at init. As of v0.3.0, the split is explicit:
+global write invariants (objective.md, CLAUDE.md, schemas, ledger, decisions,
+config) are **enforced** by `settings.json` deny rules and a PreToolUse guard
+hook; per-agent `write_paths` boundaries are **audited** (`agentorg audit`), and
+the `[FIXED]` behavioural rules are a governance layer every agent reads before
+producing output. A constraint violation is always severity: critical.
 
 ### The principle
 

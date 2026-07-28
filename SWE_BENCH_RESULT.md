@@ -1,5 +1,8 @@
 # SWE-bench Evaluation: django__django-16631
 
+> Written against v0.2.0; v0.3.0 moved orchestration into Python — see CHANGELOG.
+
+
 ## Task
 
 **ID**: `django__django-16631`

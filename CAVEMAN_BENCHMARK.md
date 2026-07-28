@@ -1,5 +1,8 @@
 # Caveman Benchmark for agentorg
 
+> Written against v0.2.0; v0.3.0 moved orchestration into Python — see CHANGELOG.
+
+
 ## How Caveman works
 
 Caveman is a Claude Code plugin that reduces **output tokens** by making

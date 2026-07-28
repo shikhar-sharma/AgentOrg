@@ -56,5 +56,30 @@ silently rise when the introductory window closes. Recorded `PRICING_AS_OF =
 
 ## Deviations from the build spec
 
-_None so far. This section is updated if any spec mechanism proves impossible
-and a fallback/closest-working design is chosen._
+No spec mechanism proved impossible — every Phase-0 fallback was checked and
+none was triggered. The design is implemented as specified. Two minor,
+non-behavioural notes:
+
+- **Commit grouping.** Agent-prompt *prose* edits that Workstreams D3/D4 touch
+  (the `src/`→`{{CODE_ROOT}}` replacement, reviewer `.worktrees/` visibility,
+  worktree/merge policy wording) were made together with the other agent-file
+  edits in the Workstream F commit, so each agent `.md` is rewritten once rather
+  than twice. The Python plumbing for D3 (`_copy_agents` substitution) shipped in
+  the D commit as specified. Net content matches the spec.
+- **Enforcement layering (E1/E2).** Both layers are implemented as specified.
+  In practice the **PreToolUse guard hook is the authoritative enforcement**
+  because its path-matching is deterministic Python we control; the
+  `settings.json` `permissions.deny` rules are the defense-in-depth first layer.
+  This matches the spec's "defense in depth" framing for E2 and the
+  enforced-vs-audited language for E3.
+
+## Final self-verification (v0.3.0)
+
+All nine checklist items pass: `pytest` (147 green); `agentorg doctor` clean;
+fresh-directory smoke test with the fake-claude stub (init → valid objective →
+`agentorg run` completes all four phases → `agentorg status` shows complete →
+`agentorg resume` reports nothing to resume → `agentorg gate engineering`
+passes standalone); interrupt-and-resume (abort at the estimation pass, then
+`agentorg resume` continues semantically from engineering); no literal `src/` in
+`agentorg/agents/`; no dangling `spec/` references; no token fields in
+schemas/agents; `git check-ignore` behaviour correct.
